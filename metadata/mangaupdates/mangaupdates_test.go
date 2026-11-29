@@ -128,7 +128,7 @@ func TestSearch(t *testing.T) {
 		"Score":  {m.Score(), float32(8.89) / 2},
 		"Cover":  {m.Cover(), "https://cdn.mangaupdates.com/image/i531056.jpg"},
 		"Genres": {len(m.Genres()), 6},
-		"Hit":    {metas[1].AlternateTitles(), []string{"Sasakure One Piece"}},
+		"Hit":    {metas[slices.IndexFunc(metas, func(m metadata.Metadata) bool { return m.Title() == "Odekake One Piece" })].AlternateTitles(), []string{"Sasakure One Piece"}},
 	} {
 		if !reflect.DeepEqual(c[0], c[1]) {
 			t.Errorf("%s = %v, want %v", name, c[0], c[1])
@@ -267,5 +267,54 @@ func TestGobRegistered(t *testing.T) {
 	}
 	if !reflect.DeepEqual(out, in) {
 		t.Errorf("decoded %+v", out)
+	}
+}
+
+// TestSearchRelevance: the fuzzy matches of a search are left out (a recorded "Frieren"
+// search: 24 results, two of them Frieren).
+func TestSearchRelevance(t *testing.T) {
+	if strconv.IntSize < 64 {
+		t.Skip("series ids don't fit a 32-bit int")
+	}
+	p := newTestMangaUpdates(t, func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, "testdata/search_frieren.json")
+	})
+	metas, err := p.Search(context.Background(), "Frieren")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var titles []string
+	for _, m := range metas {
+		titles = append(titles, m.Title())
+	}
+	want := []string{"Sousou no Frieren", "Sousou no Frieren Anthology - Kotonaru Tabi wo Tanoshimu Mahou"}
+	if !slices.Equal(titles, want) {
+		t.Errorf("got %q, want %q", titles, want)
+	}
+}
+
+func TestByRelevance(t *testing.T) {
+	m := func(title, hit string) *Manga { return &Manga{SeriesTitle: title, HitTitle: hit} }
+	for _, tc := range []struct {
+		query string
+		metas []*Manga
+		want  []string
+	}{
+		// the better match first, a typo still matches
+		{"one pice", []*Manga{m("Koisuru One Piece", ""), m("One Piece", ""), m("Onepunch", "")}, []string{"One Piece", "Koisuru One Piece"}},
+		// the hit title counts
+		{"attack on titan", []*Manga{m("Shingeki no Kyojin", "Attack on Titan"), m("Titan's Bride", "")}, []string{"Shingeki no Kyojin"}},
+		{"kaguyasama", []*Manga{m("Kaguya-sama", ""), m("Kaguya", "")}, []string{"Kaguya-sama"}},
+		// nothing good: the best ones stay
+		{"zzz", []*Manga{m("Abc", ""), m("Def", "")}, []string{"Abc", "Def"}},
+		{"", []*Manga{m("Abc", "")}, []string{"Abc"}},
+	} {
+		var got []string
+		for _, r := range byRelevance(tc.query, tc.metas) {
+			got = append(got, r.SeriesTitle)
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%q: got %q, want %q", tc.query, got, tc.want)
+		}
 	}
 }

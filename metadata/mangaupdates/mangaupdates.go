@@ -119,7 +119,9 @@ func (p *MangaUpdates) SearchByID(ctx context.Context, id int) (metadata.Metadat
 var skippedTypes = []string{"Novel", "Drama CD", "Artbook", "Doujinshi"}
 
 // Search for metadata with the given query, one request. The results are Partial: search
-// records have no authors, status, categories or associated titles.
+// records have no authors, status, categories or associated titles. They're sorted by how
+// well their title or hit title matches the query, the ones far below the best left out
+// (the API's search is fuzzy).
 //
 // Implementation should only handle the request and marshaling.
 func (p *MangaUpdates) Search(ctx context.Context, query string) ([]metadata.Metadata, error) {
@@ -134,7 +136,7 @@ func (p *MangaUpdates) Search(ctx context.Context, query string) ([]metadata.Met
 		return nil, fmt.Errorf("search %q: %w", query, err)
 	}
 
-	var metas []metadata.Metadata
+	var found []*Manga
 	for _, r := range res.Results {
 		m := r.Record
 		// ids that don't fit an int (32-bit platforms) can't be looked up
@@ -142,7 +144,11 @@ func (p *MangaUpdates) Search(ctx context.Context, query string) ([]metadata.Met
 			continue
 		}
 		m.SearchRecord, m.HitTitle = true, r.HitTitle
-		metas = append(metas, &m)
+		found = append(found, &m)
+	}
+	var metas []metadata.Metadata
+	for _, m := range byRelevance(query, found) {
+		metas = append(metas, m)
 	}
 	p.logger.Log("found %d manga(s) on MangaUpdates", len(metas))
 	return metas, nil
