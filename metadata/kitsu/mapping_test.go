@@ -118,3 +118,33 @@ func TestIDsFromRateLimit(t *testing.T) {
 		t.Errorf("got %v, want a rate limit", err)
 	}
 }
+
+func TestIDsBySlugs(t *testing.T) {
+	var requests atomic.Int32
+	k := newTestKitsu(t, func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		q := r.URL.Query()
+		if r.URL.Path != "/api/edge/manga" || q.Get("fields[manga]") != "slug" {
+			t.Errorf("unexpected request %s", r.URL)
+		}
+		known := map[string]string{"isekai-metaller": "72065", "boy-meets-girl-again": "71555"}
+		var data []string
+		for slug := range strings.SplitSeq(q.Get("filter[slug]"), ",") {
+			if id, ok := known[slug]; ok {
+				data = append(data, fmt.Sprintf(`{"id": %q, "type": "manga", "attributes": {"slug": %q}}`, id, slug))
+			}
+		}
+		fmt.Fprintf(w, `{"data": [%s]}`, strings.Join(data, ","))
+	})
+
+	got, err := k.IDsBySlugs(context.Background(), []string{"isekai-metaller", "gone", "boy-meets-girl-again"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]int{"isekai-metaller": 72065, "boy-meets-girl-again": 71555}; !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+	if requests.Load() != 1 {
+		t.Errorf("%d requests, want 1", requests.Load())
+	}
+}

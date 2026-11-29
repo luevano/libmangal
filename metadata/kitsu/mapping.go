@@ -105,3 +105,36 @@ func (p *Kitsu) mappings(ctx context.Context, site string, ids []int, found map[
 		}
 	}
 }
+
+// IDsBySlugs maps Kitsu slugs to their ids (pageLimit slugs per request), unknown ones are
+// left out. MangaDex links some mangas to Kitsu by slug instead of id.
+func (p *Kitsu) IDsBySlugs(ctx context.Context, slugs []string) (map[string]int, error) {
+	found := make(map[string]int, len(slugs))
+	for start := 0; start < len(slugs); start += pageLimit {
+		chunk := slugs[start:min(start+pageLimit, len(slugs))]
+		params := url.Values{
+			"filter[slug]":  {strings.Join(chunk, ",")},
+			"fields[manga]": {"slug"},
+			"page[limit]":   {strconv.Itoa(pageLimit)},
+		}
+		var doc document
+		if err := p.request(ctx, http.MethodGet, "manga", params, nil, &doc); err != nil {
+			return nil, fmt.Errorf("get manga slugs %v: %w", chunk, err)
+		}
+		res, err := doc.resources()
+		if err != nil {
+			return nil, fmt.Errorf("get manga slugs %v: kitsu: decode response: %w", chunk, err)
+		}
+		for _, r := range res {
+			var attrs struct {
+				Slug string `json:"slug"`
+			}
+			id, err := strconv.Atoi(r.ID)
+			if err != nil || json.Unmarshal(r.Attributes, &attrs) != nil || attrs.Slug == "" {
+				continue
+			}
+			found[attrs.Slug] = id
+		}
+	}
+	return found, nil
+}
