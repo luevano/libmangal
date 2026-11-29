@@ -20,6 +20,9 @@ var (
 	// missing item.
 	ErrInvalidResult = errors.New("invalid result")
 
+	// ErrNotImage: A page's content is no image, e.g. a site's HTML error page.
+	ErrNotImage = errors.New("not an image")
+
 	// ErrNotFound: The site doesn't have it. Provider errors should match it,
 	// metadata.ErrNotFound is the same value (see netutil).
 	ErrNotFound = netutil.ErrNotFound

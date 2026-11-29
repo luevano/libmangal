@@ -504,7 +504,8 @@ func (c *Client) downloadPages(
 	return downloadedPages, nil
 }
 
-// DownloadPage downloads a page contents (image).
+// DownloadPage downloads a page contents (image), an ErrNotImage when the provider got
+// something else (e.g. an HTML error page).
 func (c *Client) DownloadPage(page mangadata.Page) (mangadata.PageWithImage, error) {
 	return c.DownloadPageContext(context.Background(), page)
 }
@@ -520,6 +521,9 @@ func (c *Client) DownloadPageContext(
 
 	image, err := c.provider.GetPageImage(ctx, page)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkImage(image); err != nil {
 		return nil, err
 	}
 

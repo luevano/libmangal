@@ -129,6 +129,17 @@ func TestDownloadErrorsWrap(t *testing.T) {
 		t.Errorf("got %q, want %q", err, want)
 	}
 
+	// a site's error page isn't saved as the page
+	html := newFakeChapter(validMeta(), 1)
+	html.image = []byte("<!DOCTYPE html><html><body>403</body></html>")
+	ok, err := NewClientContext(context.Background(), fakeLoader{&fakeProvider{}}, DefaultClientOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ok.DownloadChapterContext(context.Background(), html, options); !errors.Is(err, ErrNotImage) {
+		t.Errorf("got %v, want ErrNotImage", err)
+	}
+
 	chapter := newFakeChapter(validMeta(), 1)
 	chapter.info.Unavailable = "external"
 	if _, err := c.DownloadChapterContext(context.Background(), chapter, options); !errors.Is(err, ErrUnavailable) {
