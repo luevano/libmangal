@@ -305,6 +305,22 @@ func (p *ProviderWithCache) SetMangaProgressContext(ctx context.Context, id, cha
 	return p.provider.SetMangaProgress(ctx, id, chapterNumber)
 }
 
+// SetListEntry sets the user's list entry of the manga with the given metadata id to the
+// entry's values, see ListEntrySetter. It's errors.ErrUnsupported when the provider can't.
+func (p *ProviderWithCache) SetListEntry(id int, entry ListEntry) error {
+	return p.SetListEntryContext(context.Background(), id, entry)
+}
+
+// SetListEntryContext is SetListEntry with a context.
+func (p *ProviderWithCache) SetListEntryContext(ctx context.Context, id int, entry ListEntry) error {
+	setter, ok := p.provider.(ListEntrySetter)
+	if !ok {
+		return fmt.Errorf("%s: set list entry: %w", p.Info().ID, errors.ErrUnsupported)
+	}
+	p.Logger().Log("setting the list entry of manga id %d on %q", id, p.Info().Name)
+	return setter.SetListEntry(ctx, id, entry)
+}
+
 // Authenticated returns true if the Provider is
 // currently authenticated (user logged in).
 func (p *ProviderWithCache) Authenticated() bool {

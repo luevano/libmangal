@@ -135,3 +135,11 @@ mutation ($id: Int, $progress: Int) {
 		id
 	}
 }`
+
+// mutationSetListEntry sets what's given: a variable left out leaves its field as it is
+const mutationSetListEntry = `
+mutation ($id: Int, $progress: Int, $startedAt: FuzzyDateInput, $status: MediaListStatus) {
+	SaveMediaListEntry (mediaId: $id, progress: $progress, startedAt: $startedAt, status: $status) {
+		id
+	}
+}`

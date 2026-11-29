@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/luevano/libmangal/metadata"
 )
@@ -259,5 +260,41 @@ func TestSearchByID(t *testing.T) {
 	}
 	if meta.Status() != metadata.StatusHiatus || meta.Country() != "JP" || meta.URL() != "https://myanimelist.net/manga/2" || meta.EndDate() != (metadata.Date{}) || len(meta.ExtraIDs()) != 0 {
 		t.Errorf("status %q, country %q, url %q, end %v", meta.Status(), meta.Country(), meta.URL(), meta.EndDate())
+	}
+}
+
+func TestSetListEntry(t *testing.T) {
+	started := time.Date(2024, 3, 5, 0, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name       string
+		listStatus string
+		set        metadata.ListEntry
+		wantForm   string
+	}{
+		{"not in list", ``, metadata.ListEntry{Progress: new(4), StartDate: started}, "num_chapters_read=4&start_date=2024-03-05&status=reading"},
+		{"lower", `,"my_list_status":{"status":"completed","num_chapters_read":10}`, metadata.ListEntry{Progress: new(2)}, "num_chapters_read=2"},
+		{"start date only", `,"my_list_status":{"status":"reading","num_chapters_read":10}`, metadata.ListEntry{StartDate: started}, "start_date=2024-03-05"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var form string
+			m := newTestMAL(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPatch {
+					b, _ := io.ReadAll(r.Body)
+					form = string(b)
+					_, _ = w.Write([]byte(`{}`))
+					return
+				}
+				_, _ = w.Write([]byte(`{"id":7` + tt.listStatus + `}`))
+			})
+			_ = m.session.Login("token", func() (metadata.User, error) { return nil, nil })
+
+			if err := m.SetListEntry(context.Background(), 7, tt.set); err != nil {
+				t.Fatal(err)
+			}
+			if form != tt.wantForm {
+				t.Errorf("update %q, want %q", form, tt.wantForm)
+			}
+		})
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -459,5 +460,48 @@ func TestTagRankMin(t *testing.T) {
 	_ = json.Unmarshal([]byte(media), &old)
 	if got := old.Tags(); !slices.Equal(got, []string{"Gore", "Mid"}) {
 		t.Errorf("no TagRankMin: %v", got)
+	}
+}
+
+func TestSetListEntry(t *testing.T) {
+	started := time.Date(2024, 3, 5, 0, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name  string
+		entry string // mediaListEntry json
+		set   metadata.ListEntry
+		want  map[string]any // the mutation's variables
+	}{
+		{"not in list", `null`, metadata.ListEntry{Progress: new(4), StartDate: started},
+			map[string]any{"id": 7.0, "progress": 4.0, "status": "CURRENT", "startedAt": map[string]any{"year": 2024.0, "month": 3.0, "day": 5.0}}},
+		{"lower", `{"progress":10,"status":"COMPLETED"}`, metadata.ListEntry{Progress: new(2)},
+			map[string]any{"id": 7.0, "progress": 2.0}},
+		{"start date only", `{"progress":10,"status":"CURRENT"}`, metadata.ListEntry{StartDate: started},
+			map[string]any{"id": 7.0, "startedAt": map[string]any{"year": 2024.0, "month": 3.0, "day": 5.0}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var vars []map[string]any
+			a := newTestAnilist(t, func(w http.ResponseWriter, r *http.Request) {
+				var body struct {
+					Query     string         `json:"query"`
+					Variables map[string]any `json:"variables"`
+				}
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				if strings.Contains(body.Query, "mediaListEntry") {
+					_, _ = w.Write([]byte(`{"data":{"Media":{"mediaListEntry":` + tt.entry + `}}}`))
+					return
+				}
+				vars = append(vars, body.Variables)
+				_, _ = w.Write([]byte(`{"data":{"SaveMediaListEntry":{"id":1}}}`))
+			})
+			_ = a.session.Login("token", func() (metadata.User, error) { return nil, nil })
+
+			if err := a.SetListEntry(context.Background(), 7, tt.set); err != nil {
+				t.Fatal(err)
+			}
+			if len(vars) != 1 || !reflect.DeepEqual(vars[0], tt.want) {
+				t.Errorf("got %v, want %v", vars, tt.want)
+			}
+		})
 	}
 }

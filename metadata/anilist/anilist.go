@@ -155,6 +155,36 @@ func (p *Anilist) SetMangaProgress(ctx context.Context, id, chapterNumber int) e
 	return nil
 }
 
+// SetListEntry sets the progress and start date of the manga's list entry exactly (see
+// metadata.ListEntrySetter), adding it as being read when it isn't in the list.
+func (p *Anilist) SetListEntry(ctx context.Context, id int, entry metadata.ListEntry) error {
+	if id == 0 {
+		return errors.New("set list entry: anilist: invalid manga id 0")
+	}
+	if !p.Authenticated() {
+		return fmt.Errorf("set list entry of manga %d: anilist: %w", id, metadata.ErrUnauthorized)
+	}
+
+	current, err := sendRequest[listEntryData](ctx, p, apiRequestBody{Query: queryListEntry, Variables: map[string]any{"id": id}})
+	if err != nil {
+		return fmt.Errorf("set list entry of manga %d: get list entry: %w", id, err)
+	}
+	vars := map[string]any{"id": id}
+	if current.Media == nil || current.Media.MediaListEntry == nil {
+		vars["status"] = "CURRENT"
+	}
+	if entry.Progress != nil {
+		vars["progress"] = *entry.Progress
+	}
+	if d := entry.StartDate; !d.IsZero() {
+		vars["startedAt"] = map[string]int{"year": d.Year(), "month": int(d.Month()), "day": d.Day()}
+	}
+	if _, err := sendRequest[setProgressData](ctx, p, apiRequestBody{Query: mutationSetListEntry, Variables: vars}); err != nil {
+		return fmt.Errorf("set list entry of manga %d: %w", id, err)
+	}
+	return nil
+}
+
 // User returns the currently authenticated user.
 //
 // nil User means non-authenticated.

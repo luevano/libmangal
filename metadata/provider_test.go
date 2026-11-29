@@ -184,3 +184,30 @@ func TestValidateWraps(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+// entrySetter is a fakeProvider that sets list entries.
+type entrySetter struct {
+	fakeProvider
+	set []ListEntry
+}
+
+func (p *entrySetter) SetListEntry(_ context.Context, _ int, entry ListEntry) error {
+	p.set = append(p.set, entry)
+	return nil
+}
+
+func TestSetListEntry(t *testing.T) {
+	if err := newTestProvider(t, &fakeProvider{}).SetListEntry(7, ListEntry{Progress: new(3)}); !errors.Is(err, errors.ErrUnsupported) {
+		t.Errorf("got %v, want unsupported", err)
+	}
+	setter := &entrySetter{}
+	options := DefaultProviderWithCacheOptions()
+	options.Provider = setter
+	p, err := NewProviderWithCache(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.SetListEntry(7, ListEntry{Progress: new(3)}); err != nil || len(setter.set) != 1 || *setter.set[0].Progress != 3 {
+		t.Errorf("got %v %v", err, setter.set)
+	}
+}

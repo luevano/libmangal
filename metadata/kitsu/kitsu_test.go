@@ -539,3 +539,53 @@ func TestSearchManyProgress(t *testing.T) {
 		t.Errorf("reports %v, err %v", reports, err)
 	}
 }
+
+func TestSetListEntry(t *testing.T) {
+	started := time.Date(2024, 3, 5, 0, 0, 0, 0, time.Local)
+	entry := `[{"id": "900", "type": "libraryEntries", "attributes": {"status": "completed", "progress": 10}}]`
+	tests := []struct {
+		name       string
+		entries    string
+		set        metadata.ListEntry
+		wantMethod string
+		wantBody   string
+	}{
+		{
+			"not in library", `[]`, metadata.ListEntry{Progress: new(4), StartDate: started}, http.MethodPost,
+			`{"data":{"type":"libraryEntries","attributes":{"status":"current","progress":4,"startedAt":"2024-03-05T12:00:00Z"},"relationships":{"media":{"data":{"id":"7","type":"manga"}},"user":{"data":{"id":"42","type":"users"}}}}}`,
+		},
+		{"lower", entry, metadata.ListEntry{Progress: new(2)}, http.MethodPatch, `{"data":{"id":"900","type":"libraryEntries","attributes":{"progress":2}}}`},
+		{"start date only", entry, metadata.ListEntry{StartDate: started}, http.MethodPatch, `{"data":{"id":"900","type":"libraryEntries","attributes":{"startedAt":"2024-03-05T12:00:00Z"}}}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var writes []string
+			k := newTestKitsu(t, func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.Method == http.MethodGet && r.URL.Path == "/api/edge/users":
+					_, _ = w.Write([]byte(selfUser))
+				case r.Method == http.MethodGet && r.URL.Path == "/api/edge/library-entries":
+					_, _ = w.Write([]byte(`{"data": ` + tt.entries + `}`))
+				default:
+					body, _ := io.ReadAll(r.Body)
+					writes = append(writes, r.Method+" "+string(body))
+					w.WriteHeader(http.StatusCreated)
+					_, _ = w.Write([]byte(`{"data": {"id": "900", "type": "libraryEntries"}}`))
+				}
+			})
+			if err := k.Login(context.Background(), "token"); err != nil {
+				t.Fatal(err)
+			}
+			if err := k.SetListEntry(context.Background(), 7, tt.set); err != nil {
+				t.Fatal(err)
+			}
+			if len(writes) != 1 {
+				t.Fatalf("got %v, want one write", writes)
+			}
+			method, body, _ := strings.Cut(writes[0], " ")
+			if method != tt.wantMethod || !jsonEqual(t, body, tt.wantBody) {
+				t.Errorf("got %s %s, want %s %s", method, body, tt.wantMethod, tt.wantBody)
+			}
+		})
+	}
+}

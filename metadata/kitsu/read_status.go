@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/luevano/libmangal/metadata"
 )
@@ -28,7 +29,7 @@ type libraryEntryAttributes struct {
 type libraryEntryResource struct {
 	ID            string                    `json:"id,omitempty"`
 	Type          string                    `json:"type"`
-	Attributes    libraryEntryAttributes    `json:"attributes"`
+	Attributes    any                       `json:"attributes"`
 	Relationships map[string]map[string]ref `json:"relationships,omitempty"`
 }
 
@@ -75,6 +76,52 @@ func (p *Kitsu) SetMangaProgress(ctx context.Context, id, chapterNumber int) err
 
 	if err := p.request(ctx, method, path, url.Values{}, body, nil); err != nil {
 		return fmt.Errorf("set progress of manga %d: %w", id, err)
+	}
+	return nil
+}
+
+// SetListEntry sets the progress and start date of the manga's library entry exactly (see
+// metadata.ListEntrySetter), adding it as being read when it isn't in the library.
+func (p *Kitsu) SetListEntry(ctx context.Context, id int, entry metadata.ListEntry) error {
+	if id == 0 {
+		return errors.New("set list entry: kitsu: invalid manga id 0")
+	}
+	token, user := p.session.Get()
+	if token == "" || user == nil {
+		return fmt.Errorf("set list entry of manga %d: kitsu: %w", id, metadata.ErrUnauthorized)
+	}
+
+	current, err := p.libraryEntry(ctx, user, id)
+	if err != nil {
+		return fmt.Errorf("set list entry of manga %d: get library entry: %w", id, err)
+	}
+	attrs := map[string]any{}
+	if entry.Progress != nil {
+		attrs["progress"] = *entry.Progress
+	}
+	if d := entry.StartDate; !d.IsZero() {
+		// noon UTC is the same day in nearly every time zone Kitsu shows it in
+		attrs["startedAt"] = time.Date(d.Year(), d.Month(), d.Day(), 12, 0, 0, 0, time.UTC).Format(time.RFC3339)
+	}
+
+	var body libraryEntryBody
+	method, path := http.MethodPost, "library-entries"
+	if current != nil {
+		method, path = http.MethodPatch, "library-entries/"+current.ID
+		body.Data = libraryEntryResource{ID: current.ID, Type: "libraryEntries", Attributes: attrs}
+	} else {
+		attrs["status"] = "current"
+		body.Data = libraryEntryResource{
+			Type:       "libraryEntries",
+			Attributes: attrs,
+			Relationships: map[string]map[string]ref{
+				"user":  {"data": {ID: strconv.Itoa(user.IDProvider), Type: "users"}},
+				"media": {"data": {ID: strconv.Itoa(id), Type: "manga"}},
+			},
+		}
+	}
+	if err := p.request(ctx, method, path, url.Values{}, body, nil); err != nil {
+		return fmt.Errorf("set list entry of manga %d: %w", id, err)
 	}
 	return nil
 }

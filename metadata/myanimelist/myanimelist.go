@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/luevano/libmangal/logger"
 	"github.com/luevano/libmangal/metadata"
@@ -177,6 +178,45 @@ func (p *MyAnimeList) SetMangaProgress(ctx context.Context, id, chapterNumber in
 		return fmt.Errorf("set progress of manga %d: %w", id, err)
 	}
 
+	return nil
+}
+
+// SetListEntry sets the chapters read and start date of the manga's list status exactly
+// (see metadata.ListEntrySetter), adding it as being read when it isn't in the list.
+func (p *MyAnimeList) SetListEntry(ctx context.Context, id int, entry metadata.ListEntry) error {
+	if id == 0 {
+		return errors.New("set list entry: mal: invalid manga id 0")
+	}
+	if !p.Authenticated() {
+		return fmt.Errorf("set list entry of manga %d: mal: %w", id, metadata.ErrUnauthorized)
+	}
+
+	var manga struct {
+		ListStatus *ReadStatus `json:"my_list_status"`
+	}
+	fields := url.Values{"fields": {"my_list_status"}}
+	if err := p.request(ctx, http.MethodGet, "manga/"+strconv.Itoa(id), fields, p.commonMangaReqHeaders(), nil, &manga); err != nil {
+		return fmt.Errorf("set list entry of manga %d: get list status: %w", id, err)
+	}
+
+	params := url.Values{}
+	if manga.ListStatus == nil {
+		params.Set("status", "reading")
+	}
+	if entry.Progress != nil {
+		params.Set("num_chapters_read", strconv.Itoa(*entry.Progress))
+	}
+	if !entry.StartDate.IsZero() {
+		params.Set("start_date", entry.StartDate.Format(time.DateOnly))
+	}
+
+	headers := http.Header{}
+	headers.Set("Content-Type", "application/x-www-form-urlencoded")
+	var readStatus *ReadStatus
+	err := p.request(ctx, http.MethodPatch, fmt.Sprintf("manga/%d/my_list_status", id), url.Values{}, headers, strings.NewReader(params.Encode()), &readStatus)
+	if err != nil {
+		return fmt.Errorf("set list entry of manga %d: %w", id, err)
+	}
 	return nil
 }
 
