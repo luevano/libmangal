@@ -505,3 +505,36 @@ func TestSetListEntry(t *testing.T) {
 		})
 	}
 }
+
+func TestGetListEntry(t *testing.T) {
+	tests := []struct {
+		name  string
+		entry string // mediaListEntry json
+		want  metadata.ListEntryState
+		found bool
+	}{
+		{"not in list", `null`, metadata.ListEntryState{}, false},
+		{"started", `{"progress":10,"status":"CURRENT","startedAt":{"year":2024,"month":3,"day":5}}`,
+			metadata.ListEntryState{Progress: 10, Status: "CURRENT", StartDate: time.Date(2024, 3, 5, 0, 0, 0, 0, time.Local)}, true},
+		{"year only", `{"progress":1,"status":"PAUSED","startedAt":{"year":2020,"month":null,"day":null}}`,
+			metadata.ListEntryState{Progress: 1, Status: "PAUSED", StartDate: time.Date(2020, 1, 1, 0, 0, 0, 0, time.Local)}, true},
+		{"no start date", `{"progress":3,"status":"CURRENT","startedAt":{"year":null,"month":null,"day":null}}`,
+			metadata.ListEntryState{Progress: 3, Status: "CURRENT"}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := newTestAnilist(t, func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte(`{"data":{"Media":{"mediaListEntry":` + tt.entry + `}}}`))
+			})
+			_ = a.session.Login("token", func() (metadata.User, error) { return nil, nil })
+
+			got, found, err := a.GetListEntry(context.Background(), 7)
+			if err != nil || found != tt.found || got != tt.want {
+				t.Errorf("got %+v %t %v, want %+v %t", got, found, err, tt.want, tt.found)
+			}
+		})
+	}
+	if _, _, err := newTestAnilist(t, nil).GetListEntry(context.Background(), 7); !errors.Is(err, metadata.ErrUnauthorized) {
+		t.Errorf("logged out: %v", err)
+	}
+}

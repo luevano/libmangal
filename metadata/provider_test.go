@@ -211,3 +211,25 @@ func TestSetListEntry(t *testing.T) {
 		t.Errorf("got %v %v", err, setter.set)
 	}
 }
+
+// entryGetter is a fakeProvider that reads list entries.
+type entryGetter struct{ fakeProvider }
+
+func (p *entryGetter) GetListEntry(_ context.Context, id int) (ListEntryState, bool, error) {
+	return ListEntryState{Progress: id}, true, nil
+}
+
+func TestGetListEntry(t *testing.T) {
+	if _, _, err := newTestProvider(t, &fakeProvider{}).GetListEntry(7); !errors.Is(err, errors.ErrUnsupported) {
+		t.Errorf("got %v, want unsupported", err)
+	}
+	options := DefaultProviderWithCacheOptions()
+	options.Provider = &entryGetter{}
+	p, err := NewProviderWithCache(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, found, err := p.GetListEntry(7); err != nil || !found || got.Progress != 7 {
+		t.Errorf("got %+v %t %v", got, found, err)
+	}
+}

@@ -116,6 +116,11 @@ query ($id: Int) {
 		mediaListEntry {
 			progress
 			status
+			startedAt {
+				year
+				month
+				day
+			}
 		}
 	}
 }`

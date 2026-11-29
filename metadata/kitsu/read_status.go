@@ -19,11 +19,14 @@ type libraryEntry struct {
 	// Status is one of current, planned, completed, on_hold, dropped.
 	Status   string
 	Progress int
+	// StartedAt is empty for none
+	StartedAt string
 }
 
 type libraryEntryAttributes struct {
-	Status   string `json:"status,omitempty"`
-	Progress int    `json:"progress"`
+	Status    string `json:"status,omitempty"`
+	Progress  int    `json:"progress"`
+	StartedAt string `json:"startedAt,omitempty"`
 }
 
 type libraryEntryResource struct {
@@ -126,12 +129,40 @@ func (p *Kitsu) SetListEntry(ctx context.Context, id int, entry metadata.ListEnt
 	return nil
 }
 
+// GetListEntry is the manga's library entry (see metadata.ListEntryGetter).
+func (p *Kitsu) GetListEntry(ctx context.Context, id int) (metadata.ListEntryState, bool, error) {
+	if id == 0 {
+		return metadata.ListEntryState{}, false, errors.New("get list entry: kitsu: invalid manga id 0")
+	}
+	token, user := p.session.Get()
+	if token == "" || user == nil {
+		return metadata.ListEntryState{}, false, fmt.Errorf("get list entry of manga %d: kitsu: %w", id, metadata.ErrUnauthorized)
+	}
+	entry, err := p.libraryEntry(ctx, user, id)
+	if err != nil {
+		return metadata.ListEntryState{}, false, fmt.Errorf("get list entry of manga %d: %w", id, err)
+	}
+	if entry == nil {
+		return metadata.ListEntryState{}, false, nil
+	}
+	state := metadata.ListEntryState{Progress: entry.Progress, Status: entry.Status}
+	if entry.StartedAt != "" {
+		at, err := time.Parse(time.RFC3339, entry.StartedAt)
+		if err != nil {
+			return metadata.ListEntryState{}, false, fmt.Errorf("get list entry of manga %d: kitsu: start date %q: %w", id, entry.StartedAt, err)
+		}
+		at = at.In(time.Local)
+		state.StartDate = time.Date(at.Year(), at.Month(), at.Day(), 0, 0, 0, 0, time.Local)
+	}
+	return state, true, nil
+}
+
 // libraryEntry is the authenticated user's entry of the manga, nil if not in the library.
 func (p *Kitsu) libraryEntry(ctx context.Context, user *User, mangaID int) (*libraryEntry, error) {
 	params := url.Values{}
 	params.Set("filter[user_id]", strconv.Itoa(user.IDProvider))
 	params.Set("filter[manga_id]", strconv.Itoa(mangaID))
-	params.Set("fields[libraryEntries]", "status,progress")
+	params.Set("fields[libraryEntries]", "status,progress,startedAt")
 	params.Set("page[limit]", "1")
 
 	var doc document
@@ -149,5 +180,5 @@ func (p *Kitsu) libraryEntry(ctx context.Context, user *User, mangaID int) (*lib
 	if err := json.Unmarshal(entries[0].Attributes, &attrs); err != nil {
 		return nil, fmt.Errorf("kitsu: decode response: %w", err)
 	}
-	return &libraryEntry{ID: entries[0].ID, Status: attrs.Status, Progress: attrs.Progress}, nil
+	return &libraryEntry{ID: entries[0].ID, Status: attrs.Status, Progress: attrs.Progress, StartedAt: attrs.StartedAt}, nil
 }

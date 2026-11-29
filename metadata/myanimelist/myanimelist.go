@@ -220,6 +220,41 @@ func (p *MyAnimeList) SetListEntry(ctx context.Context, id int, entry metadata.L
 	return nil
 }
 
+// GetListEntry is the manga's list status (see metadata.ListEntryGetter).
+func (p *MyAnimeList) GetListEntry(ctx context.Context, id int) (metadata.ListEntryState, bool, error) {
+	if id == 0 {
+		return metadata.ListEntryState{}, false, errors.New("get list entry: mal: invalid manga id 0")
+	}
+	if !p.Authenticated() {
+		return metadata.ListEntryState{}, false, fmt.Errorf("get list entry of manga %d: mal: %w", id, metadata.ErrUnauthorized)
+	}
+	var manga struct {
+		ListStatus *ReadStatus `json:"my_list_status"`
+	}
+	fields := url.Values{"fields": {"my_list_status"}}
+	if err := p.request(ctx, http.MethodGet, "manga/"+strconv.Itoa(id), fields, p.commonMangaReqHeaders(), nil, &manga); err != nil {
+		return metadata.ListEntryState{}, false, fmt.Errorf("get list entry of manga %d: %w", id, err)
+	}
+	if manga.ListStatus == nil {
+		return metadata.ListEntryState{}, false, nil
+	}
+	s := manga.ListStatus
+	state := metadata.ListEntryState{Progress: s.NumChaptersRead, Status: s.Status}
+	if s.StartDate != "" {
+		// MyAnimeList's dates may be partial
+		for _, layout := range []string{time.DateOnly, "2006-01", "2006"} {
+			if d, err := time.ParseInLocation(layout, s.StartDate, time.Local); err == nil {
+				state.StartDate = d
+				break
+			}
+		}
+		if state.StartDate.IsZero() {
+			return metadata.ListEntryState{}, false, fmt.Errorf("get list entry of manga %d: mal: start date %q isn't a date", id, s.StartDate)
+		}
+	}
+	return state, true, nil
+}
+
 // User returns the currently authenticated user.
 //
 // nil User means non-authenticated.

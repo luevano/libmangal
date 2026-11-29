@@ -321,6 +321,23 @@ func (p *ProviderWithCache) SetListEntryContext(ctx context.Context, id int, ent
 	return setter.SetListEntry(ctx, id, entry)
 }
 
+// GetListEntry is the user's list entry of the manga with the given metadata id, found
+// false when it isn't in their list, see ListEntryGetter. It's errors.ErrUnsupported when
+// the provider can't.
+func (p *ProviderWithCache) GetListEntry(id int) (ListEntryState, bool, error) {
+	return p.GetListEntryContext(context.Background(), id)
+}
+
+// GetListEntryContext is GetListEntry with a context.
+func (p *ProviderWithCache) GetListEntryContext(ctx context.Context, id int) (ListEntryState, bool, error) {
+	getter, ok := p.provider.(ListEntryGetter)
+	if !ok {
+		return ListEntryState{}, false, fmt.Errorf("%s: get list entry: %w", p.Info().ID, errors.ErrUnsupported)
+	}
+	p.Logger().Log("getting the list entry of manga id %d on %q", id, p.Info().Name)
+	return getter.GetListEntry(ctx, id)
+}
+
 // Authenticated returns true if the Provider is
 // currently authenticated (user logged in).
 func (p *ProviderWithCache) Authenticated() bool {

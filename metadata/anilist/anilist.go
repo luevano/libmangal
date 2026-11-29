@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/luevano/libmangal/logger"
 	"github.com/luevano/libmangal/metadata"
@@ -183,6 +184,36 @@ func (p *Anilist) SetListEntry(ctx context.Context, id int, entry metadata.ListE
 		return fmt.Errorf("set list entry of manga %d: %w", id, err)
 	}
 	return nil
+}
+
+// GetListEntry is the manga's list entry (see metadata.ListEntryGetter).
+func (p *Anilist) GetListEntry(ctx context.Context, id int) (metadata.ListEntryState, bool, error) {
+	if id == 0 {
+		return metadata.ListEntryState{}, false, errors.New("get list entry: anilist: invalid manga id 0")
+	}
+	if !p.Authenticated() {
+		return metadata.ListEntryState{}, false, fmt.Errorf("get list entry of manga %d: anilist: %w", id, metadata.ErrUnauthorized)
+	}
+	data, err := sendRequest[listEntryData](ctx, p, apiRequestBody{Query: queryListEntry, Variables: map[string]any{"id": id}})
+	if err != nil {
+		return metadata.ListEntryState{}, false, fmt.Errorf("get list entry of manga %d: %w", id, err)
+	}
+	if data.Media == nil || data.Media.MediaListEntry == nil {
+		return metadata.ListEntryState{}, false, nil
+	}
+	e := data.Media.MediaListEntry
+	state := metadata.ListEntryState{Progress: e.Progress, Status: e.Status}
+	if d := e.StartedAt; d.Year != nil {
+		month, day := 1, 1
+		if d.Month != nil {
+			month = *d.Month
+		}
+		if d.Day != nil {
+			day = *d.Day
+		}
+		state.StartDate = time.Date(*d.Year, time.Month(month), day, 0, 0, 0, 0, time.Local)
+	}
+	return state, true, nil
 }
 
 // User returns the currently authenticated user.

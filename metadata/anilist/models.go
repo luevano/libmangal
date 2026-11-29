@@ -30,8 +30,13 @@ func (m medias) GetAsMetas(tagRankMin int) []metadata.Metadata {
 type listEntryData struct {
 	Media *struct {
 		MediaListEntry *struct {
-			Progress int    `json:"progress"`
-			Status   string `json:"status"`
+			Progress  int    `json:"progress"`
+			Status    string `json:"status"`
+			StartedAt struct {
+				Year  *int `json:"year"`
+				Month *int `json:"month"`
+				Day   *int `json:"day"`
+			} `json:"startedAt"`
 		} `json:"mediaListEntry"`
 	} `json:"media"`
 }

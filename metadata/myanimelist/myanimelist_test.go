@@ -298,3 +298,33 @@ func TestSetListEntry(t *testing.T) {
 		})
 	}
 }
+
+func TestGetListEntry(t *testing.T) {
+	tests := []struct {
+		name       string
+		listStatus string
+		want       metadata.ListEntryState
+		found      bool
+	}{
+		{"not in list", ``, metadata.ListEntryState{}, false},
+		{"started", `,"my_list_status":{"status":"reading","num_chapters_read":10,"start_date":"2024-03-05"}`,
+			metadata.ListEntryState{Progress: 10, Status: "reading", StartDate: time.Date(2024, 3, 5, 0, 0, 0, 0, time.Local)}, true},
+		{"partial date", `,"my_list_status":{"status":"on_hold","num_chapters_read":2,"start_date":"2021-06"}`,
+			metadata.ListEntryState{Progress: 2, Status: "on_hold", StartDate: time.Date(2021, 6, 1, 0, 0, 0, 0, time.Local)}, true},
+		{"no start date", `,"my_list_status":{"status":"plan_to_read","num_chapters_read":0}`,
+			metadata.ListEntryState{Status: "plan_to_read"}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newTestMAL(t, func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte(`{"id":7` + tt.listStatus + `}`))
+			})
+			_ = m.session.Login("token", func() (metadata.User, error) { return nil, nil })
+
+			got, found, err := m.GetListEntry(context.Background(), 7)
+			if err != nil || found != tt.found || got != tt.want {
+				t.Errorf("got %+v %t %v, want %+v %t", got, found, err, tt.want, tt.found)
+			}
+		})
+	}
+}

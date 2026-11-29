@@ -589,3 +589,40 @@ func TestSetListEntry(t *testing.T) {
 		})
 	}
 }
+
+func TestGetListEntry(t *testing.T) {
+	tests := []struct {
+		name    string
+		entries string
+		want    metadata.ListEntryState
+		found   bool
+	}{
+		{"not in library", `[]`, metadata.ListEntryState{}, false},
+		{"started", `[{"id": "900", "type": "libraryEntries", "attributes": {"status": "current", "progress": 10, "startedAt": "2024-03-05T12:00:00.000Z"}}]`,
+			metadata.ListEntryState{Progress: 10, Status: "current", StartDate: time.Date(2024, 3, 5, 0, 0, 0, 0, time.Local)}, true},
+		{"no start date", `[{"id": "900", "type": "libraryEntries", "attributes": {"status": "planned", "progress": 0, "startedAt": null}}]`,
+			metadata.ListEntryState{Status: "planned"}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			k := newTestKitsu(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/edge/users":
+					_, _ = w.Write([]byte(selfUser))
+				case "/api/edge/library-entries":
+					if got := r.URL.Query().Get("fields[libraryEntries]"); got != "status,progress,startedAt" {
+						t.Errorf("fields %q", got)
+					}
+					_, _ = w.Write([]byte(`{"data": ` + tt.entries + `}`))
+				}
+			})
+			if err := k.Login(context.Background(), "token"); err != nil {
+				t.Fatal(err)
+			}
+			got, found, err := k.GetListEntry(context.Background(), 7)
+			if err != nil || found != tt.found || got != tt.want {
+				t.Errorf("got %+v %t %v, want %+v %t", got, found, err, tt.want, tt.found)
+			}
+		})
+	}
+}
