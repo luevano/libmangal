@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"image"
+	"image/gif"
 	"image/png"
 	"net/http"
 	"runtime"
 
+	"github.com/gen2brain/avif"
 	"github.com/gen2brain/vpx/webp"
 	"github.com/luevano/libmangal/mangadata"
 	"golang.org/x/sync/errgroup"
@@ -58,14 +60,23 @@ func (c *Client) convertToWebP(ctx context.Context, pages []mangadata.PageWithIm
 	return g.Wait()
 }
 
-// pdfImage is the page image to give pdfcpu: it takes WebP but reads the limited-range YCbCr
-// as full range, washing out the blacks, so a WebP page goes as a PNG decoded right. A page
-// that fails stays as it is.
+// pdfImage is the page image to give pdfcpu, which takes JPEG, PNG, TIFF and WebP. It reads
+// WebP's limited-range YCbCr as full range, washing out the blacks, so a WebP page goes as a
+// PNG decoded right; GIF (its first frame) and AVIF pages go as PNGs too. A page that fails
+// stays as it is.
 func pdfImage(data []byte) []byte {
-	if http.DetectContentType(data) != "image/webp" {
+	var img image.Image
+	var err error
+	switch {
+	case http.DetectContentType(data) == "image/webp":
+		img, err = webp.Decode(bytes.NewReader(data), webp.Options{ToRGBA: true})
+	case http.DetectContentType(data) == "image/gif":
+		img, err = gif.Decode(bytes.NewReader(data))
+	case isAVIF(data):
+		img, err = avif.Decode(bytes.NewReader(data))
+	default:
 		return data
 	}
-	img, err := webp.Decode(bytes.NewReader(data), webp.Options{ToRGBA: true})
 	if err != nil {
 		return data
 	}
@@ -74,4 +85,9 @@ func pdfImage(data []byte) []byte {
 		return data
 	}
 	return buf.Bytes()
+}
+
+// isAVIF: the data starts with an AVIF file type box (still or animated).
+func isAVIF(data []byte) bool {
+	return len(data) >= 12 && string(data[4:8]) == "ftyp" && (string(data[8:12]) == "avif" || string(data[8:12]) == "avis")
 }

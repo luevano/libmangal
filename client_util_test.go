@@ -5,12 +5,15 @@ import (
 	"context"
 	"errors"
 	"image"
+	"image/color"
+	"image/gif"
 	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
+	"github.com/gen2brain/avif"
 	"github.com/luevano/libmangal/mangadata"
 	"github.com/luevano/libmangal/metadata"
 	"github.com/pdfcpu/pdfcpu/pkg/api"
@@ -120,6 +123,42 @@ func TestSavePDF(t *testing.T) {
 	}
 }
 
+// pdfcpu takes no GIF or AVIF: they go in as PNGs, a GIF's first frame.
+func TestSavePDFGIFAndAVIF(t *testing.T) {
+	frame := image.NewPaletted(image.Rect(0, 0, 20, 30), color.Palette{color.Black, color.White})
+	var gifData bytes.Buffer
+	if err := gif.EncodeAll(&gifData, &gif.GIF{Image: []*image.Paletted{frame, frame}, Delay: []int{10, 10}}); err != nil {
+		t.Fatal(err)
+	}
+	var avifData bytes.Buffer
+	if err := avif.Encode(&avifData, image.NewGray(image.Rect(0, 0, 20, 30))); err != nil {
+		t.Fatal(err)
+	}
+	if !isAVIF(avifData.Bytes()) {
+		t.Fatalf("not sniffed as AVIF: % x", avifData.Bytes()[:12])
+	}
+	images := [][]byte{gifData.Bytes(), avifData.Bytes()}
+	for _, data := range images {
+		cfg, err := png.DecodeConfig(bytes.NewReader(pdfImage(data)))
+		if err != nil || cfg.Width != 20 || cfg.Height != 30 {
+			t.Errorf("%s: %+v, %v", http.DetectContentType(data), cfg, err)
+		}
+	}
+
+	pages := testPages(len(images), 0)
+	for i, p := range pages {
+		p.SetImage(images[i])
+	}
+	c := &Client{options: DefaultClientOptions(), logger: newTestLogger()}
+	var out bytes.Buffer
+	if err := c.savePDF(context.Background(), pages, &out); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := api.PageCount(context.Background(), bytes.NewReader(out.Bytes()), nil); err != nil || n != 2 {
+		t.Errorf("%d pages, %v", n, err)
+	}
+}
+
 func TestMangaImageChecks(t *testing.T) {
 	var img bytes.Buffer
 	if err := png.Encode(&img, image.NewGray(image.Rect(0, 0, 2, 2))); err != nil {
@@ -202,6 +241,8 @@ func TestContentExtension(t *testing.T) {
 		{jpegBytes, ".png", ".jpg"},
 		{[]byte("\x89PNG\r\n\x1a\n"), ".jpg", ".png"},
 		{[]byte("not an image"), ".avif", ".avif"},
+		{[]byte("\x00\x00\x00\x1cftypavif"), ".jpg", ".avif"},
+		{[]byte("\x00\x00\x00\x1cftypavis"), ".AVIF", ".AVIF"},
 	} {
 		if got := contentExtension(tt.image, tt.ext); got != tt.want {
 			t.Errorf("%q as %s: %s, want %s", tt.image, tt.ext, got, tt.want)

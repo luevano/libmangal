@@ -42,7 +42,7 @@ func pageName(i int, page mangadata.Page) (string, error) {
 }
 
 // contentExtension is the extension of the image's content, ext if that's what it already
-// says or the content isn't one of the formats http sniffs (AVIF, JXL).
+// says or the content isn't one of the formats http sniffs, or AVIF.
 func contentExtension(image []byte, ext string) string {
 	var want string
 	switch http.DetectContentType(image) {
@@ -60,7 +60,10 @@ func contentExtension(image []byte, ext string) string {
 	case "image/bmp":
 		want = ".bmp"
 	default:
-		return ext
+		if !isAVIF(image) {
+			return ext
+		}
+		want = ".avif"
 	}
 	if strings.EqualFold(ext, want) {
 		return ext
