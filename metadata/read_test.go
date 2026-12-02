@@ -57,6 +57,20 @@ func TestReadComicInfoXML(t *testing.T) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
 	}
 
+	options.NotesFooter = "app 1.0\nmore: x=1\n"
+	if data, err = want.Marshal(options); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(data, []byte("Downloaded with libmangal&#xA;https://github.com/luevano/libmangal&#xA;app 1.0&#xA;more: x=1</Notes>")) {
+		t.Errorf("footer not after libmangal's line: %s", data)
+	}
+	if got, err = ReadComicInfoXML(bytes.NewReader(data)); err != nil {
+		t.Fatal(err)
+	}
+	if got.Notes != "some notes" || got.NotesFooter != "app 1.0\nmore: x=1" {
+		t.Errorf("got notes %q, footer %q", got.Notes, got.NotesFooter)
+	}
+
 	// chapter 0 is a number
 	zero := ComicInfoXML{Series: "Berserk"}
 	data, _ = zero.Marshal(DefaultComicInfoOptions())

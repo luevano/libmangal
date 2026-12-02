@@ -55,6 +55,11 @@ type ComicInfoXMLOptions struct {
 	// AddVolume writes the chapter's volume number. Off by default, providers without
 	// real volumes (most scrapers) put every chapter in volume 1.
 	AddVolume bool
+
+	// NotesFooter is written on its own lines after the line libmangal ends the Notes
+	// with (e.g. the app's name and version), empty to write none. ReadComicInfoXML
+	// gives it back as ComicInfoXML.NotesFooter.
+	NotesFooter string
 }
 
 // DefaultComicInfoOptions constructs default ComicInfoXMLOptions.

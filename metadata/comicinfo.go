@@ -190,6 +190,10 @@ type ComicInfoXML struct {
 	// Tags of the book or series. For example, ninja or school life.
 	Tags []string
 
+	// NotesFooter what followed libmangal's line in the Notes of a file
+	// ReadComicInfoXML read (ComicInfoXMLOptions.NotesFooter), Marshal doesn't write it.
+	NotesFooter string
+
 	// Notes a free text field, usually used to store information about
 	// the application that created the ComicInfo.xml file.
 	Notes string
@@ -236,6 +240,9 @@ func (c *ComicInfoXML) wrapper(options ComicInfoXMLOptions) comicInfoXMLWrapper 
 		Format:          c.Format,
 		LanguageISO:     c.LanguageISO,
 		Publisher:       c.Publisher,
+	}
+	if footer := strings.Trim(options.NotesFooter, "\n"); footer != "" {
+		wrapper.Notes += "\n" + footer
 	}
 	if options.LanguageISO != "" {
 		wrapper.LanguageISO = options.LanguageISO

@@ -60,7 +60,8 @@ type comicInfoXMLRead struct {
 }
 
 // ReadComicInfoXML reads a ComicInfo.xml, what ComicInfoXML.Marshal writes. Lists are
-// split on commas, the Notes lose the footer Marshal adds, and numbers that don't parse
+// split on commas, the Notes lose the footer Marshal adds (what
+// followed it goes in NotesFooter), and numbers that don't parse
 // are 0 (a missing or invalid Number sets NoNumber). Country stays empty: the file only
 // has the reading direction.
 func ReadComicInfoXML(r io.Reader) (ComicInfoXML, error) {
@@ -95,8 +96,12 @@ func ReadComicInfoXML(r io.Reader) (ComicInfoXML, error) {
 		Letterers:       splitList(x.Letterer),
 		Translators:     splitList(x.Translator),
 		Tags:            splitList(x.Tags),
-		Notes:           strings.TrimRight(strings.TrimSuffix(x.Notes, comicInfoNotesFooter), "\n"),
 		Volume:          atof(x.Volume),
+	}
+	c.Notes = strings.TrimRight(x.Notes, "\n")
+	if i := strings.LastIndex(x.Notes, comicInfoNotesFooter); i >= 0 {
+		c.Notes = strings.TrimRight(x.Notes[:i], "\n")
+		c.NotesFooter = strings.Trim(x.Notes[i+len(comicInfoNotesFooter):], "\n")
 	}
 	if n, err := strconv.ParseFloat(strings.TrimSpace(x.Number), 32); err == nil {
 		c.Number = float32(n)
