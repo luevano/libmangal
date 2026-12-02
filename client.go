@@ -131,6 +131,31 @@ func (c *Client) MangaByIDContext(ctx context.Context, id string) (mangadata.Man
 	return manga, true, nil
 }
 
+// ChapterMangaID gets the id of the manga the chapter at the URL belongs to, as the site
+// has it now.
+//
+// found is false, with a nil error, when the site has no such chapter. If the provider
+// doesn't implement ChapterMangaIDProvider the error matches ErrChapterMangaIDUnsupported.
+func (c *Client) ChapterMangaID(chapterURL string) (string, bool, error) {
+	return c.ChapterMangaIDContext(context.Background(), chapterURL)
+}
+
+// ChapterMangaIDContext is ChapterMangaID with a context.
+func (c *Client) ChapterMangaIDContext(ctx context.Context, chapterURL string) (string, bool, error) {
+	p, ok := c.provider.(ChapterMangaIDProvider)
+	if !ok {
+		return "", false, fmt.Errorf("provider %q: %w", c.provider.Info().ID, ErrChapterMangaIDUnsupported)
+	}
+	id, found, err := p.ChapterMangaID(ctx, chapterURL)
+	if err != nil {
+		return "", false, fmt.Errorf("get manga id of chapter %q: %w", chapterURL, err)
+	}
+	if found && id == "" {
+		return "", false, fmt.Errorf("get manga id of chapter %q: provider %q: no id: %w", chapterURL, c.provider.Info().ID, ErrInvalidResult)
+	}
+	return id, found, nil
+}
+
 // MangaVolumes gets volumes of the given manga.
 func (c *Client) MangaVolumes(manga mangadata.Manga) ([]mangadata.Volume, error) {
 	return c.MangaVolumesContext(context.Background(), manga)

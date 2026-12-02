@@ -236,3 +236,13 @@ type MangaByIDProvider interface {
 	// found is false, with a nil error, when there is no such manga.
 	MangaByID(ctx context.Context, id string) (manga mangadata.Manga, found bool, err error)
 }
+
+// ChapterMangaIDProvider is an optional interface for providers that can tell which manga
+// a chapter belongs to from the chapter's URL (mangadata.ChapterInfo.URL) alone.
+type ChapterMangaIDProvider interface {
+	// ChapterMangaID gets the id (mangadata.MangaInfo.ID) of the manga the chapter at the
+	// URL belongs to, as the site has it now.
+	//
+	// found is false, with a nil error, when the site has no such chapter.
+	ChapterMangaID(ctx context.Context, chapterURL string) (mangaID string, found bool, err error)
+}

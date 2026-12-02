@@ -65,3 +65,38 @@ func TestMangaByIDUnsupported(t *testing.T) {
 		t.Fatalf("MangaByID = %v, %v; want ErrMangaByIDUnsupported", found, err)
 	}
 }
+
+type chapterMangaProvider struct {
+	*fakeProvider
+	ids map[string]string
+}
+
+func (p chapterMangaProvider) ChapterMangaID(_ context.Context, url string) (string, bool, error) {
+	id, ok := p.ids[url]
+	return id, ok, nil
+}
+
+func TestChapterMangaID(t *testing.T) {
+	provider := chapterMangaProvider{&fakeProvider{}, map[string]string{"https://x/c/1": "42", "https://x/c/bad": ""}}
+	c, err := NewClientContext(context.Background(), fakeLoader{provider}, DefaultClientOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id, found, err := c.ChapterMangaID("https://x/c/1"); id != "42" || !found || err != nil {
+		t.Errorf("ChapterMangaID = %q, %v, %v; want 42", id, found, err)
+	}
+	if _, found, err := c.ChapterMangaID("https://x/c/2"); found || err != nil {
+		t.Errorf("missing: found %v, %v", found, err)
+	}
+	if _, _, err := c.ChapterMangaID("https://x/c/bad"); !errors.Is(err, ErrInvalidResult) {
+		t.Errorf("empty id: %v, want ErrInvalidResult", err)
+	}
+
+	c, err = NewClientContext(context.Background(), fakeLoader{&fakeProvider{}}, DefaultClientOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := c.ChapterMangaID("https://x/c/1"); !errors.Is(err, ErrChapterMangaIDUnsupported) {
+		t.Errorf("unsupported: %v", err)
+	}
+}

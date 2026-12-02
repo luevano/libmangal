@@ -15,6 +15,9 @@ var (
 	// ErrMangaByIDUnsupported: The provider doesn't implement MangaByIDProvider.
 	ErrMangaByIDUnsupported = errors.New("manga by id unsupported")
 
+	// ErrChapterMangaIDUnsupported: The provider doesn't implement ChapterMangaIDProvider.
+	ErrChapterMangaIDUnsupported = errors.New("chapter manga id unsupported")
+
 	// ErrInvalidResult: The provider returned something unusable as found (e.g. a manga
 	// without an id): the site's reply wasn't what it expected. A failure to retry, not a
 	// missing item.
