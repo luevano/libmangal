@@ -100,3 +100,38 @@ func TestChapterMangaID(t *testing.T) {
 		t.Errorf("unsupported: %v", err)
 	}
 }
+
+type chapterURLsProvider struct {
+	*fakeProvider
+	urls map[string][]string
+}
+
+func (p chapterURLsProvider) MangaChapterURLs(_ context.Context, id string) ([]string, error) {
+	urls, ok := p.urls[id]
+	if !ok {
+		return nil, errors.New("no such manga")
+	}
+	return urls, nil
+}
+
+func TestMangaChapterURLs(t *testing.T) {
+	provider := chapterURLsProvider{&fakeProvider{}, map[string][]string{"42": {"https://x/c/1", "https://x/c/2"}}}
+	c, err := NewClientContext(context.Background(), fakeLoader{provider}, DefaultClientOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if urls, err := c.MangaChapterURLs("42"); len(urls) != 2 || err != nil {
+		t.Errorf("MangaChapterURLs = %v, %v; want 2 urls", urls, err)
+	}
+	if _, err := c.MangaChapterURLs("7"); err == nil {
+		t.Error("missing manga: no error")
+	}
+
+	c, err = NewClientContext(context.Background(), fakeLoader{&fakeProvider{}}, DefaultClientOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.MangaChapterURLs("42"); !errors.Is(err, ErrMangaChapterURLsUnsupported) {
+		t.Errorf("unsupported: %v", err)
+	}
+}

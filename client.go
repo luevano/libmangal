@@ -156,6 +156,29 @@ func (c *Client) ChapterMangaIDContext(ctx context.Context, chapterURL string) (
 	return id, found, nil
 }
 
+// MangaChapterURLs gets the URL of every chapter the site has for the manga with the
+// given id, unfiltered, in the same form as mangadata.ChapterInfo.URL. The list may be
+// partial when the site doesn't show every chapter at once.
+//
+// If the provider doesn't implement MangaChapterURLsProvider the error matches
+// ErrMangaChapterURLsUnsupported.
+func (c *Client) MangaChapterURLs(mangaID string) ([]string, error) {
+	return c.MangaChapterURLsContext(context.Background(), mangaID)
+}
+
+// MangaChapterURLsContext is MangaChapterURLs with a context.
+func (c *Client) MangaChapterURLsContext(ctx context.Context, mangaID string) ([]string, error) {
+	p, ok := c.provider.(MangaChapterURLsProvider)
+	if !ok {
+		return nil, fmt.Errorf("provider %q: %w", c.provider.Info().ID, ErrMangaChapterURLsUnsupported)
+	}
+	urls, err := p.MangaChapterURLs(ctx, mangaID)
+	if err != nil {
+		return nil, fmt.Errorf("get chapter urls of manga %q: %w", mangaID, err)
+	}
+	return urls, nil
+}
+
 // MangaVolumes gets volumes of the given manga.
 func (c *Client) MangaVolumes(manga mangadata.Manga) ([]mangadata.Volume, error) {
 	return c.MangaVolumesContext(context.Background(), manga)

@@ -246,3 +246,15 @@ type ChapterMangaIDProvider interface {
 	// found is false, with a nil error, when the site has no such chapter.
 	ChapterMangaID(ctx context.Context, chapterURL string) (mangaID string, found bool, err error)
 }
+
+// MangaChapterURLsProvider is an optional interface for providers that can list every
+// chapter URL a manga has on the site in one go, for matching chapters to their manga
+// without asking the site about each chapter.
+type MangaChapterURLsProvider interface {
+	// MangaChapterURLs gets the URL of every chapter the site has for the manga with the
+	// given id (mangadata.MangaInfo.ID), regardless of the user's language, group or
+	// availability filters, in the same form as the provider's mangadata.ChapterInfo.URL.
+	//
+	// The list may be partial when the site doesn't show every chapter at once.
+	MangaChapterURLs(ctx context.Context, mangaID string) ([]string, error)
+}
