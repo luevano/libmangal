@@ -28,6 +28,9 @@ func (e *HTTPError) Error() string {
 }
 
 func (e *HTTPError) Is(target error) bool {
+	if target == metadata.ErrRejected {
+		return metadata.Rejected(e.StatusCode) && !e.Is(metadata.ErrUnauthorized)
+	}
 	switch e.StatusCode {
 	case http.StatusNotFound:
 		return target == metadata.ErrNotFound

@@ -13,4 +13,14 @@ var (
 	ErrNotFound     = netutil.ErrNotFound
 	ErrRateLimited  = netutil.ErrRateLimited
 	ErrUnauthorized = errors.New("unauthorized")
+	// ErrRejected: The site refused the request itself (a 4xx other than unauthorized, a
+	// timeout or a rate limit: e.g. no such manga, an invalid value): sending it again
+	// won't help.
+	ErrRejected = errors.New("rejected")
 )
+
+// Rejected is true for a status that is ErrRejected (unauthorized aside, which the
+// caller checks).
+func Rejected(status int) bool {
+	return status >= 400 && status < 500 && status != 401 && status != 408 && status != 429
+}

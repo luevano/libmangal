@@ -695,3 +695,14 @@ func TestUserScoreFormat(t *testing.T) {
 		t.Error("score format")
 	}
 }
+
+func TestErrRejected(t *testing.T) {
+	for status, want := range map[int]bool{404: true, 422: true, 400: true, 401: false, 429: false, 408: false, 500: false} {
+		if got := errors.Is(&HTTPError{StatusCode: status}, metadata.ErrRejected); got != want {
+			t.Errorf("%d rejected: %t, want %t", status, got, want)
+		}
+	}
+	if errors.Is(&HTTPError{StatusCode: 400, Code: "invalid_grant"}, metadata.ErrRejected) {
+		t.Error("a bad login is unauthorized, not rejected")
+	}
+}

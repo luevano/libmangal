@@ -31,6 +31,9 @@ func (e *HTTPError) Error() string {
 var ErrInvalidClientID = errors.New("mal: invalid client id")
 
 func (e *HTTPError) Is(target error) bool {
+	if target == metadata.ErrRejected {
+		return metadata.Rejected(e.StatusCode) && !e.Is(metadata.ErrUnauthorized) && !e.Is(ErrInvalidClientID)
+	}
 	if target == ErrInvalidClientID {
 		msg := strings.ToLower(e.Message)
 		return e.StatusCode == http.StatusBadRequest && (strings.Contains(msg, "invalid client id") || strings.Contains(msg, "invalid_client"))
