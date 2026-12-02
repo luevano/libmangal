@@ -262,7 +262,7 @@ func TestSearchByIDs(t *testing.T) {
 	}
 }
 
-const selfUser = `{"data": [{"id": "42", "type": "users", "attributes": {"name": "David", "slug": "david", "about": "hi", "avatar": {"original": "https://media.kitsu.app/users/avatars/42/original.jpg"}}}]}`
+const selfUser = `{"data": [{"id": "42", "type": "users", "attributes": {"name": "David", "slug": "david", "about": "hi", "avatar": {"original": "https://media.kitsu.app/users/avatars/42/original.jpg"}, "ratingSystem": "simple"}}]}`
 
 func TestLogin(t *testing.T) {
 	var auth string
@@ -327,10 +327,15 @@ func TestSetMangaProgress(t *testing.T) {
 			`{"data":{"type":"libraryEntries","attributes":{"status":"current","progress":3},"relationships":{"media":{"data":{"id":"7","type":"manga"}},"user":{"data":{"id":"42","type":"users"}}}}}`,
 		},
 		{
-			"higher", `[{"id": "900", "type": "libraryEntries", "attributes": {"status": "completed", "progress": 10}}]`, 12, http.MethodPatch,
+			"higher", `[{"id": "900", "type": "libraryEntries", "attributes": {"status": "current", "progress": 10}}]`, 12, http.MethodPatch,
 			`{"data":{"id":"900","type":"libraryEntries","attributes":{"progress":12}}}`,
 		},
 		{"lower", `[{"id": "900", "type": "libraryEntries", "attributes": {"status": "completed", "progress": 10}}]`, 5, "", ""},
+		// Kitsu makes a progress change current: completed is set again (checked below)
+		{
+			"completed", `[{"id": "900", "type": "libraryEntries", "attributes": {"status": "completed", "progress": 10}}]`, 12, http.MethodPatch,
+			`{"data":{"id":"900","type":"libraryEntries","attributes":{"progress":12}}}`,
+		},
 		{"same", `[{"id": "900", "type": "libraryEntries", "attributes": {"status": "current", "progress": 10}}]`, 10, "", ""},
 	}
 	for _, tt := range tests {
@@ -369,8 +374,15 @@ func TestSetMangaProgress(t *testing.T) {
 				}
 				return
 			}
-			if len(writes) != 1 {
-				t.Fatalf("got %v, want one write", writes)
+			want := 1
+			if tt.name == "completed" {
+				want = 2
+				if !strings.HasSuffix(writes[len(writes)-1], `{"data":{"id":"900","type":"libraryEntries","attributes":{"status":"completed"}}}`) {
+					t.Errorf("last write %s, want completed again", writes[len(writes)-1])
+				}
+			}
+			if len(writes) != want {
+				t.Fatalf("got %v, want %d writes", writes, want)
 			}
 			method, rest, _ := strings.Cut(writes[0], " ")
 			_, body, _ := strings.Cut(rest, " ")
@@ -549,13 +561,27 @@ func TestSetListEntry(t *testing.T) {
 		set        metadata.ListEntry
 		wantMethod string
 		wantBody   string
+		// then, the follow-up PATCHes' attributes
+		more []string
 	}{
 		{
 			"not in library", `[]`, metadata.ListEntry{Progress: new(4), StartDate: started}, http.MethodPost,
-			`{"data":{"type":"libraryEntries","attributes":{"status":"current","progress":4,"startedAt":"2024-03-05T12:00:00Z"},"relationships":{"media":{"data":{"id":"7","type":"manga"}},"user":{"data":{"id":"42","type":"users"}}}}}`,
+			`{"data":{"type":"libraryEntries","attributes":{"status":"current","progress":4,"startedAt":"2024-03-05T12:00:00Z"},"relationships":{"media":{"data":{"id":"7","type":"manga"}},"user":{"data":{"id":"42","type":"users"}}}}}`, nil,
 		},
-		{"lower", entry, metadata.ListEntry{Progress: new(2)}, http.MethodPatch, `{"data":{"id":"900","type":"libraryEntries","attributes":{"progress":2}}}`},
-		{"start date only", entry, metadata.ListEntry{StartDate: started}, http.MethodPatch, `{"data":{"id":"900","type":"libraryEntries","attributes":{"startedAt":"2024-03-05T12:00:00Z"}}}`},
+		// Kitsu makes a progress change current: completed is set again
+		{"lower", entry, metadata.ListEntry{Progress: new(2)}, http.MethodPatch, `{"data":{"id":"900","type":"libraryEntries","attributes":{"progress":2}}}`,
+			[]string{`{"status":"completed"}`}},
+		// becoming current fills the empty start date: cleared again
+		{"reread, clear start", entry, metadata.ListEntry{Status: metadata.ListRereading, Progress: new(1), ClearStartDate: true}, http.MethodPatch,
+			`{"data":{"id":"900","type":"libraryEntries","attributes":{"status":"current","reconsuming":true,"progress":1,"startedAt":null}}}`,
+			[]string{`{"startedAt":null}`}},
+		{"start date only", entry, metadata.ListEntry{StartDate: started}, http.MethodPatch, `{"data":{"id":"900","type":"libraryEntries","attributes":{"startedAt":"2024-03-05T12:00:00Z"}}}`, nil},
+		{"status, score, private, finish", entry, metadata.ListEntry{Status: metadata.ListOnHold, Score: new(14), Private: new(true), FinishDate: started}, http.MethodPatch,
+			`{"data":{"id":"900","type":"libraryEntries","attributes":{"status":"on_hold","reconsuming":false,"ratingTwenty":14,"private":true,"finishedAt":"2024-03-05T12:00:00Z"}}}`, nil},
+		{"clear dates and score", entry, metadata.ListEntry{ClearStartDate: true, ClearFinishDate: true, Score: new(0)}, http.MethodPatch,
+			`{"data":{"id":"900","type":"libraryEntries","attributes":{"startedAt":null,"finishedAt":null,"ratingTwenty":null}}}`, nil},
+		{"planned anew", `[]`, metadata.ListEntry{Status: metadata.ListPlanToRead}, http.MethodPost,
+			`{"data":{"type":"libraryEntries","attributes":{"status":"planned","reconsuming":false},"relationships":{"media":{"data":{"id":"7","type":"manga"}},"user":{"data":{"id":"42","type":"users"}}}}}`, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -579,12 +605,18 @@ func TestSetListEntry(t *testing.T) {
 			if err := k.SetListEntry(context.Background(), 7, tt.set); err != nil {
 				t.Fatal(err)
 			}
-			if len(writes) != 1 {
-				t.Fatalf("got %v, want one write", writes)
+			if len(writes) != 1+len(tt.more) {
+				t.Fatalf("got %v, want %d writes", writes, 1+len(tt.more))
 			}
 			method, body, _ := strings.Cut(writes[0], " ")
 			if method != tt.wantMethod || !jsonEqual(t, body, tt.wantBody) {
 				t.Errorf("got %s %s, want %s %s", method, body, tt.wantMethod, tt.wantBody)
+			}
+			for i, attrs := range tt.more {
+				want := `{"data":{"id":"900","type":"libraryEntries","attributes":` + attrs + `}}`
+				if method, body, _ := strings.Cut(writes[i+1], " "); method != http.MethodPatch || !jsonEqual(t, body, want) {
+					t.Errorf("write %d: got %s, want PATCH %s", i+2, writes[i+1], want)
+				}
 			}
 		})
 	}
@@ -599,9 +631,14 @@ func TestGetListEntry(t *testing.T) {
 	}{
 		{"not in library", `[]`, metadata.ListEntryState{}, false},
 		{"started", `[{"id": "900", "type": "libraryEntries", "attributes": {"status": "current", "progress": 10, "startedAt": "2024-03-05T12:00:00.000Z"}}]`,
-			metadata.ListEntryState{Progress: 10, Status: "current", StartDate: time.Date(2024, 3, 5, 0, 0, 0, 0, time.Local)}, true},
+			metadata.ListEntryState{Progress: 10, Status: "current", ListStatus: metadata.ListReading, StartDate: time.Date(2024, 3, 5, 0, 0, 0, 0, time.Local)}, true},
 		{"no start date", `[{"id": "900", "type": "libraryEntries", "attributes": {"status": "planned", "progress": 0, "startedAt": null}}]`,
-			metadata.ListEntryState{Status: "planned"}, true},
+			metadata.ListEntryState{Status: "planned", ListStatus: metadata.ListPlanToRead}, true},
+		{"rereading", `[{"id": "900", "type": "libraryEntries", "attributes": {"status": "current", "progress": 3, "reconsuming": true}}]`,
+			metadata.ListEntryState{Progress: 3, Status: "current", ListStatus: metadata.ListRereading}, true},
+		{"everything", `[{"id": "900", "type": "libraryEntries", "attributes": {"status": "completed", "progress": 30, "finishedAt": "2024-04-01T12:00:00.000Z", "ratingTwenty": 17, "private": true},
+			"relationships": {"manga": {"data": {"id": "7", "type": "manga"}}}}], "included": [{"id": "7", "type": "manga", "attributes": {"chapterCount": 30}}]`,
+			metadata.ListEntryState{Progress: 30, Status: "completed", ListStatus: metadata.ListCompleted, Score: 17, Private: true, Chapters: 30, FinishDate: time.Date(2024, 4, 1, 0, 0, 0, 0, time.Local)}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -610,7 +647,7 @@ func TestGetListEntry(t *testing.T) {
 				case "/api/edge/users":
 					_, _ = w.Write([]byte(selfUser))
 				case "/api/edge/library-entries":
-					if got := r.URL.Query().Get("fields[libraryEntries]"); got != "status,progress,startedAt" {
+					if got := r.URL.Query().Get("fields[libraryEntries]"); got != "status,progress,startedAt,finishedAt,ratingTwenty,private,reconsuming,manga" {
 						t.Errorf("fields %q", got)
 					}
 					_, _ = w.Write([]byte(`{"data": ` + tt.entries + `}`))
@@ -624,5 +661,37 @@ func TestGetListEntry(t *testing.T) {
 				t.Errorf("got %+v %t %v, want %+v %t", got, found, err, tt.want, tt.found)
 			}
 		})
+	}
+}
+
+func TestRemoveListEntry(t *testing.T) {
+	for _, entries := range []string{`[]`, `[{"id": "900", "type": "libraryEntries", "attributes": {"status": "current", "progress": 1}}]`} {
+		var deleted []string
+		k := newTestKitsu(t, func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.URL.Path == "/api/edge/users":
+				_, _ = w.Write([]byte(selfUser))
+			case r.Method == http.MethodDelete:
+				deleted = append(deleted, r.URL.Path)
+				w.WriteHeader(http.StatusNoContent)
+			default:
+				_, _ = w.Write([]byte(`{"data": ` + entries + `}`))
+			}
+		})
+		if err := k.Login(context.Background(), "token"); err != nil {
+			t.Fatal(err)
+		}
+		if err := k.RemoveListEntry(context.Background(), 7); err != nil {
+			t.Fatal(err)
+		}
+		if want := entries != `[]`; (len(deleted) == 1 && deleted[0] == "/api/edge/library-entries/900") != want {
+			t.Errorf("deleted %v, want a delete %t", deleted, want)
+		}
+	}
+}
+
+func TestUserScoreFormat(t *testing.T) {
+	if (&User{RatingSystem: "regular"}).ScoreFormat() != metadata.ScoreKitsuRegular || (&User{}).ScoreFormat() != metadata.ScoreKitsuAdvanced {
+		t.Error("score format")
 	}
 }

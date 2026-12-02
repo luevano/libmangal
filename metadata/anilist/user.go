@@ -27,6 +27,9 @@ type User struct {
 		ProfileColor        string `json:"profileColor" jsonschema:"description=Profile highlight color (blue, purple, pink, orange, red, green, gray)."`
 		Timezone            string `json:"timezone" jsonschema:"description=The user's timezone offset (Auth user only)."`
 	} `json:"options" jsonschema:"description=The user's general options."`
+	MediaListOptions struct {
+		ScoreFormat string `json:"scoreFormat" jsonschema:"enum=POINT_100,enum=POINT_10_DECIMAL,enum=POINT_10,enum=POINT_5,enum=POINT_3"`
+	} `json:"mediaListOptions" jsonschema:"description=The user's list options."`
 	SiteURL       string `json:"siteUrl" jsonschema:"description=The URL for the user page on the AniList website."`
 	CreatedAt     int    `json:"createdAt" jsonschema:"description=When the user's account was created. (Does not exist for accounts created before 2020)."`
 	UpdatedAt     int    `json:"updatedAt" jsonschema:"description=When the user's data was last updated."`
@@ -79,4 +82,12 @@ func (u *User) URL() string {
 // For example if coming from Anilist: IDSourceAnilist.
 func (u *User) Source() metadata.IDSource {
 	return metadata.IDSourceAnilist
+}
+
+// ScoreFormat is the user's score format (metadata.ScoreFormatter), POINT_100 when unknown.
+func (u *User) ScoreFormat() metadata.ScoreFormat {
+	if u.MediaListOptions.ScoreFormat == "" {
+		return metadata.ScoreAnilist100
+	}
+	return metadata.ScoreFormat("anilist/" + u.MediaListOptions.ScoreFormat)
 }

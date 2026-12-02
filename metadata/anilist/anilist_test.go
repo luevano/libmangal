@@ -477,6 +477,13 @@ func TestSetListEntry(t *testing.T) {
 			map[string]any{"id": 7.0, "progress": 2.0}},
 		{"start date only", `{"progress":10,"status":"CURRENT"}`, metadata.ListEntry{StartDate: started},
 			map[string]any{"id": 7.0, "startedAt": map[string]any{"year": 2024.0, "month": 3.0, "day": 5.0}}},
+		{"status, score, private, finish", `{"progress":10,"status":"CURRENT"}`,
+			metadata.ListEntry{Status: metadata.ListCompleted, Score: new(85), Private: new(true), FinishDate: started},
+			map[string]any{"id": 7.0, "status": "COMPLETED", "scoreRaw": 85.0, "private": true, "completedAt": map[string]any{"year": 2024.0, "month": 3.0, "day": 5.0}}},
+		{"clear dates", `{"progress":10,"status":"CURRENT"}`, metadata.ListEntry{ClearStartDate: true, ClearFinishDate: true, StartDate: started},
+			map[string]any{"id": 7.0, "startedAt": map[string]any{"year": nil, "month": nil, "day": nil}, "completedAt": map[string]any{"year": nil, "month": nil, "day": nil}}},
+		{"rereading", `{"progress":10,"status":"COMPLETED"}`, metadata.ListEntry{Status: metadata.ListRereading},
+			map[string]any{"id": 7.0, "status": "REPEATING"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -515,11 +522,14 @@ func TestGetListEntry(t *testing.T) {
 	}{
 		{"not in list", `null`, metadata.ListEntryState{}, false},
 		{"started", `{"progress":10,"status":"CURRENT","startedAt":{"year":2024,"month":3,"day":5}}`,
-			metadata.ListEntryState{Progress: 10, Status: "CURRENT", StartDate: time.Date(2024, 3, 5, 0, 0, 0, 0, time.Local)}, true},
+			metadata.ListEntryState{Progress: 10, Status: "CURRENT", ListStatus: metadata.ListReading, StartDate: time.Date(2024, 3, 5, 0, 0, 0, 0, time.Local)}, true},
 		{"year only", `{"progress":1,"status":"PAUSED","startedAt":{"year":2020,"month":null,"day":null}}`,
-			metadata.ListEntryState{Progress: 1, Status: "PAUSED", StartDate: time.Date(2020, 1, 1, 0, 0, 0, 0, time.Local)}, true},
+			metadata.ListEntryState{Progress: 1, Status: "PAUSED", ListStatus: metadata.ListOnHold, StartDate: time.Date(2020, 1, 1, 0, 0, 0, 0, time.Local)}, true},
 		{"no start date", `{"progress":3,"status":"CURRENT","startedAt":{"year":null,"month":null,"day":null}}`,
-			metadata.ListEntryState{Progress: 3, Status: "CURRENT"}, true},
+			metadata.ListEntryState{Progress: 3, Status: "CURRENT", ListStatus: metadata.ListReading}, true},
+		{"everything", `{"id":9,"progress":30,"status":"REPEATING","score":75,"private":true,"startedAt":{"year":2024,"month":3,"day":5},"completedAt":{"year":2024,"month":4,"day":1}}`,
+			metadata.ListEntryState{Progress: 30, Status: "REPEATING", ListStatus: metadata.ListRereading, Score: 75, Private: true,
+				StartDate: time.Date(2024, 3, 5, 0, 0, 0, 0, time.Local), FinishDate: time.Date(2024, 4, 1, 0, 0, 0, 0, time.Local)}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -536,5 +546,45 @@ func TestGetListEntry(t *testing.T) {
 	}
 	if _, _, err := newTestAnilist(t, nil).GetListEntry(context.Background(), 7); !errors.Is(err, metadata.ErrUnauthorized) {
 		t.Errorf("logged out: %v", err)
+	}
+}
+
+func TestRemoveListEntry(t *testing.T) {
+	for _, entry := range []string{`null`, `{"id":9,"progress":3}`} {
+		var deleted []any
+		a := newTestAnilist(t, func(w http.ResponseWriter, r *http.Request) {
+			var body struct {
+				Query     string         `json:"query"`
+				Variables map[string]any `json:"variables"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if strings.Contains(body.Query, "DeleteMediaListEntry") {
+				deleted = append(deleted, body.Variables["id"])
+				_, _ = w.Write([]byte(`{"data":{"DeleteMediaListEntry":{"deleted":true}}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"data":{"Media":{"mediaListEntry":` + entry + `}}}`))
+		})
+		_ = a.session.Login("token", func() (metadata.User, error) { return nil, nil })
+		if err := a.RemoveListEntry(context.Background(), 7); err != nil {
+			t.Fatal(err)
+		}
+		want := []any{9.0}
+		if entry == `null` {
+			want = nil
+		}
+		if !reflect.DeepEqual(deleted, want) {
+			t.Errorf("%s: deleted %v, want %v (the entry's own id)", entry, deleted, want)
+		}
+	}
+}
+
+func TestUserScoreFormat(t *testing.T) {
+	var u User
+	if err := json.Unmarshal([]byte(`{"id":1,"mediaListOptions":{"scoreFormat":"POINT_5"}}`), &u); err != nil {
+		t.Fatal(err)
+	}
+	if u.ScoreFormat() != metadata.ScoreAnilist5 || (&User{}).ScoreFormat() != metadata.ScoreAnilist100 {
+		t.Errorf("score format %q", u.ScoreFormat())
 	}
 }

@@ -156,8 +156,26 @@ func (p *Anilist) SetMangaProgress(ctx context.Context, id, chapterNumber int) e
 	return nil
 }
 
-// SetListEntry sets the progress and start date of the manga's list entry exactly (see
-// metadata.ListEntrySetter), adding it as being read when it isn't in the list.
+// statuses are AniList's list statuses.
+var statuses = map[metadata.ListStatus]string{
+	metadata.ListReading:    "CURRENT",
+	metadata.ListCompleted:  "COMPLETED",
+	metadata.ListOnHold:     "PAUSED",
+	metadata.ListDropped:    "DROPPED",
+	metadata.ListPlanToRead: "PLANNING",
+	metadata.ListRereading:  "REPEATING",
+}
+
+// fuzzyDateInput is the date as a FuzzyDateInput, every part null when clear.
+func fuzzyDateInput(d time.Time, clear bool) map[string]any {
+	if clear {
+		return map[string]any{"year": nil, "month": nil, "day": nil}
+	}
+	return map[string]any{"year": d.Year(), "month": int(d.Month()), "day": d.Day()}
+}
+
+// SetListEntry sets the manga's list entry exactly (see metadata.ListEntrySetter), adding
+// it as being read when it isn't in the list. The score is POINT_100 (scoreRaw).
 func (p *Anilist) SetListEntry(ctx context.Context, id int, entry metadata.ListEntry) error {
 	if id == 0 {
 		return errors.New("set list entry: anilist: invalid manga id 0")
@@ -165,20 +183,36 @@ func (p *Anilist) SetListEntry(ctx context.Context, id int, entry metadata.ListE
 	if !p.Authenticated() {
 		return fmt.Errorf("set list entry of manga %d: anilist: %w", id, metadata.ErrUnauthorized)
 	}
-
-	current, err := sendRequest[listEntryData](ctx, p, apiRequestBody{Query: queryListEntry, Variables: map[string]any{"id": id}})
-	if err != nil {
-		return fmt.Errorf("set list entry of manga %d: get list entry: %w", id, err)
-	}
 	vars := map[string]any{"id": id}
-	if current.Media == nil || current.Media.MediaListEntry == nil {
-		vars["status"] = "CURRENT"
+	if entry.Status != "" {
+		status, ok := statuses[entry.Status]
+		if !ok {
+			return fmt.Errorf("set list entry of manga %d: anilist: unknown status %q", id, entry.Status)
+		}
+		vars["status"] = status
+	} else {
+		current, err := sendRequest[listEntryData](ctx, p, apiRequestBody{Query: queryListEntry, Variables: map[string]any{"id": id}})
+		if err != nil {
+			return fmt.Errorf("set list entry of manga %d: get list entry: %w", id, err)
+		}
+		if current.Media == nil || current.Media.MediaListEntry == nil {
+			vars["status"] = "CURRENT"
+		}
 	}
 	if entry.Progress != nil {
 		vars["progress"] = *entry.Progress
 	}
-	if d := entry.StartDate; !d.IsZero() {
-		vars["startedAt"] = map[string]int{"year": d.Year(), "month": int(d.Month()), "day": d.Day()}
+	if entry.ClearStartDate || !entry.StartDate.IsZero() {
+		vars["startedAt"] = fuzzyDateInput(entry.StartDate, entry.ClearStartDate)
+	}
+	if entry.ClearFinishDate || !entry.FinishDate.IsZero() {
+		vars["completedAt"] = fuzzyDateInput(entry.FinishDate, entry.ClearFinishDate)
+	}
+	if entry.Score != nil {
+		vars["scoreRaw"] = *entry.Score
+	}
+	if entry.Private != nil {
+		vars["private"] = *entry.Private
 	}
 	if _, err := sendRequest[setProgressData](ctx, p, apiRequestBody{Query: mutationSetListEntry, Variables: vars}); err != nil {
 		return fmt.Errorf("set list entry of manga %d: %w", id, err)
@@ -186,7 +220,23 @@ func (p *Anilist) SetListEntry(ctx context.Context, id int, entry metadata.ListE
 	return nil
 }
 
-// GetListEntry is the manga's list entry (see metadata.ListEntryGetter).
+// localDate is the fuzzy date as a local date (missing parts 1), zero without a year.
+func localDate(d fuzzyDate) time.Time {
+	if d.Year == nil {
+		return time.Time{}
+	}
+	month, day := 1, 1
+	if d.Month != nil {
+		month = *d.Month
+	}
+	if d.Day != nil {
+		day = *d.Day
+	}
+	return time.Date(*d.Year, time.Month(month), day, 0, 0, 0, 0, time.Local)
+}
+
+// GetListEntry is the manga's list entry (see metadata.ListEntryGetter), the score
+// POINT_100.
 func (p *Anilist) GetListEntry(ctx context.Context, id int) (metadata.ListEntryState, bool, error) {
 	if id == 0 {
 		return metadata.ListEntryState{}, false, errors.New("get list entry: anilist: invalid manga id 0")
@@ -202,18 +252,43 @@ func (p *Anilist) GetListEntry(ctx context.Context, id int) (metadata.ListEntryS
 		return metadata.ListEntryState{}, false, nil
 	}
 	e := data.Media.MediaListEntry
-	state := metadata.ListEntryState{Progress: e.Progress, Status: e.Status}
-	if d := e.StartedAt; d.Year != nil {
-		month, day := 1, 1
-		if d.Month != nil {
-			month = *d.Month
+	state := metadata.ListEntryState{
+		Progress:   e.Progress,
+		Status:     e.Status,
+		Score:      int(e.Score),
+		Private:    e.Private,
+		Chapters:   data.Media.Chapters,
+		StartDate:  localDate(e.StartedAt),
+		FinishDate: localDate(e.CompletedAt),
+	}
+	for s, own := range statuses {
+		if own == e.Status {
+			state.ListStatus = s
 		}
-		if d.Day != nil {
-			day = *d.Day
-		}
-		state.StartDate = time.Date(*d.Year, time.Month(month), day, 0, 0, 0, 0, time.Local)
 	}
 	return state, true, nil
+}
+
+// RemoveListEntry deletes the manga's list entry (see metadata.ListEntryRemover).
+func (p *Anilist) RemoveListEntry(ctx context.Context, id int) error {
+	if id == 0 {
+		return errors.New("remove list entry: anilist: invalid manga id 0")
+	}
+	if !p.Authenticated() {
+		return fmt.Errorf("remove list entry of manga %d: anilist: %w", id, metadata.ErrUnauthorized)
+	}
+	data, err := sendRequest[listEntryData](ctx, p, apiRequestBody{Query: queryListEntry, Variables: map[string]any{"id": id}})
+	if err != nil {
+		return fmt.Errorf("remove list entry of manga %d: get list entry: %w", id, err)
+	}
+	if data.Media == nil || data.Media.MediaListEntry == nil {
+		return nil
+	}
+	vars := map[string]any{"id": data.Media.MediaListEntry.ID}
+	if _, err := sendRequest[deleteListEntryData](ctx, p, apiRequestBody{Query: mutationDeleteListEntry, Variables: vars}); err != nil {
+		return fmt.Errorf("remove list entry of manga %d: %w", id, err)
+	}
+	return nil
 }
 
 // User returns the currently authenticated user.

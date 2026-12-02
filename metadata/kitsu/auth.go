@@ -136,7 +136,7 @@ func (p *Kitsu) Logout() error {
 func (p *Kitsu) getAuthenticatedUser(ctx context.Context) (*User, error) {
 	params := url.Values{}
 	params.Set("filter[self]", "true")
-	params.Set("fields[users]", "name,slug,about,avatar")
+	params.Set("fields[users]", "name,slug,about,avatar,ratingSystem")
 
 	var doc document
 	if err := p.request(ctx, http.MethodGet, "users", params, nil, &doc); err != nil {

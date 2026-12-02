@@ -27,18 +27,31 @@ func (m medias) GetAsMetas(tagRankMin int) []metadata.Metadata {
 	return mangas
 }
 
+type fuzzyDate struct {
+	Year  *int `json:"year"`
+	Month *int `json:"month"`
+	Day   *int `json:"day"`
+}
+
 type listEntryData struct {
 	Media *struct {
+		Chapters       int `json:"chapters"`
 		MediaListEntry *struct {
-			Progress  int    `json:"progress"`
-			Status    string `json:"status"`
-			StartedAt struct {
-				Year  *int `json:"year"`
-				Month *int `json:"month"`
-				Day   *int `json:"day"`
-			} `json:"startedAt"`
+			ID          int       `json:"id"`
+			Progress    int       `json:"progress"`
+			Status      string    `json:"status"`
+			Score       float64   `json:"score"`
+			Private     bool      `json:"private"`
+			StartedAt   fuzzyDate `json:"startedAt"`
+			CompletedAt fuzzyDate `json:"completedAt"`
 		} `json:"mediaListEntry"`
 	} `json:"media"`
+}
+
+type deleteListEntryData struct {
+	DeleteMediaListEntry struct {
+		Deleted bool `json:"deleted"`
+	} `json:"DeleteMediaListEntry"`
 }
 
 type setProgressData struct {

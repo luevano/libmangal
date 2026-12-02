@@ -338,6 +338,22 @@ func (p *ProviderWithCache) GetListEntryContext(ctx context.Context, id int) (Li
 	return getter.GetListEntry(ctx, id)
 }
 
+// RemoveListEntry removes the manga with the given metadata id from the user's list, see
+// ListEntryRemover. It's errors.ErrUnsupported when the provider can't.
+func (p *ProviderWithCache) RemoveListEntry(id int) error {
+	return p.RemoveListEntryContext(context.Background(), id)
+}
+
+// RemoveListEntryContext is RemoveListEntry with a context.
+func (p *ProviderWithCache) RemoveListEntryContext(ctx context.Context, id int) error {
+	remover, ok := p.provider.(ListEntryRemover)
+	if !ok {
+		return fmt.Errorf("%s: remove list entry: %w", p.Info().ID, errors.ErrUnsupported)
+	}
+	p.Logger().Log("removing the list entry of manga id %d on %q", id, p.Info().Name)
+	return remover.RemoveListEntry(ctx, id)
+}
+
 // Authenticated returns true if the Provider is
 // currently authenticated (user logged in).
 func (p *ProviderWithCache) Authenticated() bool {

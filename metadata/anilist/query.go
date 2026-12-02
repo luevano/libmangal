@@ -98,6 +98,9 @@ query {
 			profileColor
 			timezone
 		}
+		mediaListOptions {
+			scoreFormat
+		}
 		siteUrl
 		createdAt
 		updatedAt
@@ -113,10 +116,19 @@ query {
 const queryListEntry = `
 query ($id: Int) {
 	Media (id: $id, type: MANGA) {
+		chapters
 		mediaListEntry {
+			id
 			progress
 			status
+			score(format: POINT_100)
+			private
 			startedAt {
+				year
+				month
+				day
+			}
+			completedAt {
 				year
 				month
 				day
@@ -141,10 +153,19 @@ mutation ($id: Int, $progress: Int) {
 	}
 }`
 
-// mutationSetListEntry sets what's given: a variable left out leaves its field as it is
+// mutationSetListEntry sets what's given: a variable left out leaves its field as it is,
+// a date with every part null clears it
 const mutationSetListEntry = `
-mutation ($id: Int, $progress: Int, $startedAt: FuzzyDateInput, $status: MediaListStatus) {
-	SaveMediaListEntry (mediaId: $id, progress: $progress, startedAt: $startedAt, status: $status) {
+mutation ($id: Int, $progress: Int, $startedAt: FuzzyDateInput, $completedAt: FuzzyDateInput, $status: MediaListStatus, $scoreRaw: Int, $private: Boolean) {
+	SaveMediaListEntry (mediaId: $id, progress: $progress, startedAt: $startedAt, completedAt: $completedAt, status: $status, scoreRaw: $scoreRaw, private: $private) {
 		id
+	}
+}`
+
+// mutationDeleteListEntry deletes a list entry by its own id
+const mutationDeleteListEntry = `
+mutation ($id: Int) {
+	DeleteMediaListEntry (id: $id) {
+		deleted
 	}
 }`

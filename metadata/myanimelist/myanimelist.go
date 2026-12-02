@@ -181,8 +181,36 @@ func (p *MyAnimeList) SetMangaProgress(ctx context.Context, id, chapterNumber in
 	return nil
 }
 
-// SetListEntry sets the chapters read and start date of the manga's list status exactly
-// (see metadata.ListEntrySetter), adding it as being read when it isn't in the list.
+// listFields are the manga's fields a list entry needs.
+const listFields = "my_list_status{status,score,num_chapters_read,is_rereading,start_date,finish_date},num_chapters"
+
+// listStatus is the user's list status of the manga (nil when not in the list) and its
+// number of chapters (0 unknown).
+func (p *MyAnimeList) listStatus(ctx context.Context, id int) (*ReadStatus, int, error) {
+	var manga struct {
+		ListStatus  *ReadStatus `json:"my_list_status"`
+		NumChapters int         `json:"num_chapters"`
+	}
+	fields := url.Values{"fields": {listFields}}
+	if err := p.request(ctx, http.MethodGet, "manga/"+strconv.Itoa(id), fields, p.commonMangaReqHeaders(), nil, &manga); err != nil {
+		return nil, 0, err
+	}
+	return manga.ListStatus, manga.NumChapters, nil
+}
+
+// statuses are MyAnimeList's list statuses (rereading is reading with is_rereading).
+var statuses = map[metadata.ListStatus]string{
+	metadata.ListReading:    "reading",
+	metadata.ListCompleted:  "completed",
+	metadata.ListOnHold:     "on_hold",
+	metadata.ListDropped:    "dropped",
+	metadata.ListPlanToRead: "plan_to_read",
+	metadata.ListRereading:  "reading",
+}
+
+// SetListEntry sets the manga's list status exactly (see metadata.ListEntrySetter), adding
+// it as being read when it isn't in the list. The score is 0-10; MyAnimeList has no
+// private entries.
 func (p *MyAnimeList) SetListEntry(ctx context.Context, id int, entry metadata.ListEntry) error {
 	if id == 0 {
 		return errors.New("set list entry: mal: invalid manga id 0")
@@ -191,23 +219,39 @@ func (p *MyAnimeList) SetListEntry(ctx context.Context, id int, entry metadata.L
 		return fmt.Errorf("set list entry of manga %d: mal: %w", id, metadata.ErrUnauthorized)
 	}
 
-	var manga struct {
-		ListStatus *ReadStatus `json:"my_list_status"`
-	}
-	fields := url.Values{"fields": {"my_list_status"}}
-	if err := p.request(ctx, http.MethodGet, "manga/"+strconv.Itoa(id), fields, p.commonMangaReqHeaders(), nil, &manga); err != nil {
-		return fmt.Errorf("set list entry of manga %d: get list status: %w", id, err)
-	}
-
 	params := url.Values{}
-	if manga.ListStatus == nil {
-		params.Set("status", "reading")
+	if entry.Status != "" {
+		status, ok := statuses[entry.Status]
+		if !ok {
+			return fmt.Errorf("set list entry of manga %d: mal: unknown status %q", id, entry.Status)
+		}
+		params.Set("status", status)
+		params.Set("is_rereading", strconv.FormatBool(entry.Status == metadata.ListRereading))
+	} else {
+		current, _, err := p.listStatus(ctx, id)
+		if err != nil {
+			return fmt.Errorf("set list entry of manga %d: get list status: %w", id, err)
+		}
+		if current == nil {
+			params.Set("status", "reading")
+		}
 	}
 	if entry.Progress != nil {
 		params.Set("num_chapters_read", strconv.Itoa(*entry.Progress))
 	}
-	if !entry.StartDate.IsZero() {
+	if entry.Score != nil {
+		params.Set("score", strconv.Itoa(*entry.Score))
+	}
+	// an empty date clears it
+	if entry.ClearStartDate {
+		params.Set("start_date", "")
+	} else if !entry.StartDate.IsZero() {
 		params.Set("start_date", entry.StartDate.Format(time.DateOnly))
+	}
+	if entry.ClearFinishDate {
+		params.Set("finish_date", "")
+	} else if !entry.FinishDate.IsZero() {
+		params.Set("finish_date", entry.FinishDate.Format(time.DateOnly))
 	}
 
 	headers := http.Header{}
@@ -220,6 +264,19 @@ func (p *MyAnimeList) SetListEntry(ctx context.Context, id int, entry metadata.L
 	return nil
 }
 
+// parseDate is MyAnimeList's date (maybe partial) as a local date, zero for "".
+func parseDate(date string) (time.Time, error) {
+	if date == "" {
+		return time.Time{}, nil
+	}
+	for _, layout := range []string{time.DateOnly, "2006-01", "2006"} {
+		if d, err := time.ParseInLocation(layout, date, time.Local); err == nil {
+			return d, nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("%q isn't a date", date)
+}
+
 // GetListEntry is the manga's list status (see metadata.ListEntryGetter).
 func (p *MyAnimeList) GetListEntry(ctx context.Context, id int) (metadata.ListEntryState, bool, error) {
 	if id == 0 {
@@ -228,31 +285,45 @@ func (p *MyAnimeList) GetListEntry(ctx context.Context, id int) (metadata.ListEn
 	if !p.Authenticated() {
 		return metadata.ListEntryState{}, false, fmt.Errorf("get list entry of manga %d: mal: %w", id, metadata.ErrUnauthorized)
 	}
-	var manga struct {
-		ListStatus *ReadStatus `json:"my_list_status"`
-	}
-	fields := url.Values{"fields": {"my_list_status"}}
-	if err := p.request(ctx, http.MethodGet, "manga/"+strconv.Itoa(id), fields, p.commonMangaReqHeaders(), nil, &manga); err != nil {
+	s, chapters, err := p.listStatus(ctx, id)
+	if err != nil {
 		return metadata.ListEntryState{}, false, fmt.Errorf("get list entry of manga %d: %w", id, err)
 	}
-	if manga.ListStatus == nil {
+	if s == nil {
 		return metadata.ListEntryState{}, false, nil
 	}
-	s := manga.ListStatus
-	state := metadata.ListEntryState{Progress: s.NumChaptersRead, Status: s.Status}
-	if s.StartDate != "" {
-		// MyAnimeList's dates may be partial
-		for _, layout := range []string{time.DateOnly, "2006-01", "2006"} {
-			if d, err := time.ParseInLocation(layout, s.StartDate, time.Local); err == nil {
-				state.StartDate = d
-				break
-			}
-		}
-		if state.StartDate.IsZero() {
-			return metadata.ListEntryState{}, false, fmt.Errorf("get list entry of manga %d: mal: start date %q isn't a date", id, s.StartDate)
+	state := metadata.ListEntryState{Progress: s.NumChaptersRead, Status: s.Status, Score: s.Score, Chapters: chapters}
+	for status, own := range statuses {
+		if own == s.Status && status != metadata.ListRereading {
+			state.ListStatus = status
 		}
 	}
+	if s.IsRereading {
+		state.ListStatus = metadata.ListRereading
+	}
+	if state.StartDate, err = parseDate(s.StartDate); err != nil {
+		return metadata.ListEntryState{}, false, fmt.Errorf("get list entry of manga %d: mal: start date %w", id, err)
+	}
+	if state.FinishDate, err = parseDate(s.FinishDate); err != nil {
+		return metadata.ListEntryState{}, false, fmt.Errorf("get list entry of manga %d: mal: finish date %w", id, err)
+	}
 	return state, true, nil
+}
+
+// RemoveListEntry deletes the manga's list status (see metadata.ListEntryRemover).
+func (p *MyAnimeList) RemoveListEntry(ctx context.Context, id int) error {
+	if id == 0 {
+		return errors.New("remove list entry: mal: invalid manga id 0")
+	}
+	if !p.Authenticated() {
+		return fmt.Errorf("remove list entry of manga %d: mal: %w", id, metadata.ErrUnauthorized)
+	}
+	err := p.request(ctx, http.MethodDelete, fmt.Sprintf("manga/%d/my_list_status", id), url.Values{}, http.Header{}, nil, nil)
+	// 404: it isn't in the list
+	if err != nil && !errors.Is(err, metadata.ErrNotFound) {
+		return fmt.Errorf("remove list entry of manga %d: %w", id, err)
+	}
+	return nil
 }
 
 // User returns the currently authenticated user.

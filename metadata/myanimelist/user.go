@@ -65,3 +65,8 @@ func (u *User) URL() string {
 func (u *User) Source() metadata.IDSource {
 	return metadata.IDSourceMyAnimeList
 }
+
+// ScoreFormat is MyAnimeList's only one (metadata.ScoreFormatter).
+func (u *User) ScoreFormat() metadata.ScoreFormat {
+	return metadata.ScoreMyAnimeList
+}

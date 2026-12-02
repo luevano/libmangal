@@ -274,6 +274,10 @@ func TestSetListEntry(t *testing.T) {
 		{"not in list", ``, metadata.ListEntry{Progress: new(4), StartDate: started}, "num_chapters_read=4&start_date=2024-03-05&status=reading"},
 		{"lower", `,"my_list_status":{"status":"completed","num_chapters_read":10}`, metadata.ListEntry{Progress: new(2)}, "num_chapters_read=2"},
 		{"start date only", `,"my_list_status":{"status":"reading","num_chapters_read":10}`, metadata.ListEntry{StartDate: started}, "start_date=2024-03-05"},
+		{"rereading, score, finish", ``, metadata.ListEntry{Status: metadata.ListRereading, Score: new(8), FinishDate: started, Private: new(true)},
+			"finish_date=2024-03-05&is_rereading=true&score=8&status=reading"},
+		{"on hold, clear dates", ``, metadata.ListEntry{Status: metadata.ListOnHold, ClearStartDate: true, ClearFinishDate: true, StartDate: started},
+			"finish_date=&is_rereading=false&start_date=&status=on_hold"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -308,11 +312,13 @@ func TestGetListEntry(t *testing.T) {
 	}{
 		{"not in list", ``, metadata.ListEntryState{}, false},
 		{"started", `,"my_list_status":{"status":"reading","num_chapters_read":10,"start_date":"2024-03-05"}`,
-			metadata.ListEntryState{Progress: 10, Status: "reading", StartDate: time.Date(2024, 3, 5, 0, 0, 0, 0, time.Local)}, true},
+			metadata.ListEntryState{Progress: 10, Status: "reading", ListStatus: metadata.ListReading, StartDate: time.Date(2024, 3, 5, 0, 0, 0, 0, time.Local)}, true},
 		{"partial date", `,"my_list_status":{"status":"on_hold","num_chapters_read":2,"start_date":"2021-06"}`,
-			metadata.ListEntryState{Progress: 2, Status: "on_hold", StartDate: time.Date(2021, 6, 1, 0, 0, 0, 0, time.Local)}, true},
+			metadata.ListEntryState{Progress: 2, Status: "on_hold", ListStatus: metadata.ListOnHold, StartDate: time.Date(2021, 6, 1, 0, 0, 0, 0, time.Local)}, true},
 		{"no start date", `,"my_list_status":{"status":"plan_to_read","num_chapters_read":0}`,
-			metadata.ListEntryState{Status: "plan_to_read"}, true},
+			metadata.ListEntryState{Status: "plan_to_read", ListStatus: metadata.ListPlanToRead}, true},
+		{"rereading", `,"num_chapters":40,"my_list_status":{"status":"reading","is_rereading":true,"score":9,"num_chapters_read":3,"finish_date":"2023-01-02"}`,
+			metadata.ListEntryState{Progress: 3, Status: "reading", ListStatus: metadata.ListRereading, Score: 9, Chapters: 40, FinishDate: time.Date(2023, 1, 2, 0, 0, 0, 0, time.Local)}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -326,5 +332,25 @@ func TestGetListEntry(t *testing.T) {
 				t.Errorf("got %+v %t %v, want %+v %t", got, found, err, tt.want, tt.found)
 			}
 		})
+	}
+}
+
+func TestRemoveListEntry(t *testing.T) {
+	for _, status := range []int{http.StatusOK, http.StatusNotFound} {
+		var deleted string
+		m := newTestMAL(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodDelete {
+				deleted = r.URL.Path
+			}
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(`[]`))
+		})
+		_ = m.session.Login("token", func() (metadata.User, error) { return nil, nil })
+		if err := m.RemoveListEntry(context.Background(), 7); err != nil {
+			t.Fatalf("%d: %v", status, err)
+		}
+		if deleted != "/v2/manga/7/my_list_status" {
+			t.Errorf("deleted %q", deleted)
+		}
 	}
 }
