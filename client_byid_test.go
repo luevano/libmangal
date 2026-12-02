@@ -135,3 +135,26 @@ func TestMangaChapterURLs(t *testing.T) {
 		t.Errorf("unsupported: %v", err)
 	}
 }
+
+type titleIDsProvider struct{ *fakeProvider }
+
+func (titleIDsProvider) MangaIDsByTitle(_ context.Context, title string) ([]string, error) {
+	return []string{title + "-1"}, nil
+}
+
+func TestMangaIDsByTitle(t *testing.T) {
+	c, err := NewClientContext(context.Background(), fakeLoader{titleIDsProvider{&fakeProvider{}}}, DefaultClientOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ids, err := c.MangaIDsByTitle("a"); len(ids) != 1 || ids[0] != "a-1" || err != nil {
+		t.Errorf("MangaIDsByTitle = %v, %v", ids, err)
+	}
+	c, err = NewClientContext(context.Background(), fakeLoader{&fakeProvider{}}, DefaultClientOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.MangaIDsByTitle("a"); !errors.Is(err, ErrMangaIDsByTitleUnsupported) {
+		t.Errorf("unsupported: %v", err)
+	}
+}

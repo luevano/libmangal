@@ -179,6 +179,28 @@ func (c *Client) MangaChapterURLsContext(ctx context.Context, mangaID string) ([
 	return urls, nil
 }
 
+// MangaIDsByTitle gets the ids of the site's mangas whose title matches, closest first,
+// a few at most, without loading each manga.
+//
+// If the provider doesn't implement MangaIDsByTitleProvider the error matches
+// ErrMangaIDsByTitleUnsupported.
+func (c *Client) MangaIDsByTitle(title string) ([]string, error) {
+	return c.MangaIDsByTitleContext(context.Background(), title)
+}
+
+// MangaIDsByTitleContext is MangaIDsByTitle with a context.
+func (c *Client) MangaIDsByTitleContext(ctx context.Context, title string) ([]string, error) {
+	p, ok := c.provider.(MangaIDsByTitleProvider)
+	if !ok {
+		return nil, fmt.Errorf("provider %q: %w", c.provider.Info().ID, ErrMangaIDsByTitleUnsupported)
+	}
+	ids, err := p.MangaIDsByTitle(ctx, title)
+	if err != nil {
+		return nil, fmt.Errorf("get manga ids by title %q: %w", title, err)
+	}
+	return ids, nil
+}
+
 // MangaVolumes gets volumes of the given manga.
 func (c *Client) MangaVolumes(manga mangadata.Manga) ([]mangadata.Volume, error) {
 	return c.MangaVolumesContext(context.Background(), manga)

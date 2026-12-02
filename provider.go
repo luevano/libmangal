@@ -258,3 +258,12 @@ type MangaChapterURLsProvider interface {
 	// The list may be partial when the site doesn't show every chapter at once.
 	MangaChapterURLs(ctx context.Context, mangaID string) ([]string, error)
 }
+
+// MangaIDsByTitleProvider is an optional interface for providers that can name the site's
+// mangas a title could be from a listing of the site's titles, without loading each
+// manga, e.g. to find a library manga's chapters on the site by its title.
+type MangaIDsByTitleProvider interface {
+	// MangaIDsByTitle gets the ids (mangadata.MangaInfo.ID) of the site's mangas whose
+	// title matches, closest first, a few at most; empty when none does.
+	MangaIDsByTitle(ctx context.Context, title string) ([]string, error)
+}
