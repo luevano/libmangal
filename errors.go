@@ -18,6 +18,9 @@ var (
 	// ErrChapterMangaIDUnsupported: The provider doesn't implement ChapterMangaIDProvider.
 	ErrChapterMangaIDUnsupported = errors.New("chapter manga id unsupported")
 
+	// ErrChapterMangaIDsUnsupported: The provider doesn't implement ChapterMangaIDsProvider.
+	ErrChapterMangaIDsUnsupported = errors.New("chapter manga ids unsupported")
+
 	// ErrMangaChapterURLsUnsupported: The provider doesn't implement MangaChapterURLsProvider.
 	ErrMangaChapterURLsUnsupported = errors.New("manga chapter urls unsupported")
 

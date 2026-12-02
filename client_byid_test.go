@@ -158,3 +158,44 @@ func TestMangaIDsByTitle(t *testing.T) {
 		t.Errorf("unsupported: %v", err)
 	}
 }
+
+type chapterMangasProvider struct {
+	*fakeProvider
+	ids map[string]string
+	err error
+}
+
+func (p chapterMangasProvider) ChapterMangaIDs(_ context.Context, urls []string) (map[string]string, error) {
+	ids := map[string]string{}
+	for _, u := range urls {
+		if id, ok := p.ids[u]; ok {
+			ids[u] = id
+		}
+	}
+	return ids, p.err
+}
+
+func TestChapterMangaIDs(t *testing.T) {
+	provider := chapterMangasProvider{fakeProvider: &fakeProvider{}, ids: map[string]string{"https://x/c/1": "42", "https://x/c/bad": ""}}
+	c, err := NewClientContext(context.Background(), fakeLoader{provider}, DefaultClientOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ids, err := c.ChapterMangaIDs([]string{"https://x/c/1", "https://x/c/2"}); len(ids) != 1 || ids["https://x/c/1"] != "42" || err != nil {
+		t.Errorf("ChapterMangaIDs = %v, %v; want 1: 42", ids, err)
+	}
+	if _, err := c.ChapterMangaIDs([]string{"https://x/c/bad"}); !errors.Is(err, ErrInvalidResult) {
+		t.Errorf("empty id: %v, want ErrInvalidResult", err)
+	}
+	// what was found before an error is kept
+	provider.err = ErrRateLimited
+	c, _ = NewClientContext(context.Background(), fakeLoader{provider}, DefaultClientOptions())
+	if ids, err := c.ChapterMangaIDs([]string{"https://x/c/1"}); len(ids) != 1 || !errors.Is(err, ErrRateLimited) {
+		t.Errorf("error: %v, %v", ids, err)
+	}
+
+	c, _ = NewClientContext(context.Background(), fakeLoader{&fakeProvider{}}, DefaultClientOptions())
+	if _, err := c.ChapterMangaIDs([]string{"https://x/c/1"}); !errors.Is(err, ErrChapterMangaIDsUnsupported) {
+		t.Errorf("unsupported: %v", err)
+	}
+}
