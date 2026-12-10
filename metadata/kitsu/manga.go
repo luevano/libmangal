@@ -287,11 +287,7 @@ func parseDate(s string) metadata.Date {
 // At the minimum it should return "`Title` (`Year`)", else
 // "`Title` (`Year`) [`IDCode`id-`ID`]" if available.
 func (m *Manga) String() string {
-	base := m.Title() + " (" + strconv.Itoa(m.StartDate().Year)
-	if m.IDProvider == 0 {
-		return base + ")"
-	}
-	return base + ") [" + string(metadata.IDCodeKitsu) + "id-" + strconv.Itoa(m.IDProvider) + "]"
+	return metadata.Name(m.Title(), m.StartDate().Year, m.ID())
 }
 
 // englishLocales are the English title locales, in order of preference.

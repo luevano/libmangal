@@ -1,7 +1,6 @@
 package mangadata
 
 import (
-	"strconv"
 	"strings"
 
 	"github.com/luevano/libmangal/metadata"
@@ -45,13 +44,9 @@ type Metadata struct {
 // Must be non-empty.
 //
 // At the minimum it should return "`Title` (`Year`)", else
-// "`Title` (`Year`) [`IDCode`id-`ID`]" if available.
+// "`Title` (`Year`) `Tag`" when the id has one (metadata.ID.Tag).
 func (m *Metadata) String() string {
-	base := m.Title() + " (" + strconv.Itoa(m.StartDate().Year)
-	if m.ID().Value() == 0 || m.ID().Code == "" {
-		return base + ")"
-	}
-	return base + ") [" + string(m.ID().Code) + "id-" + strconv.Itoa(m.ID().Value()) + "]"
+	return metadata.Name(m.Title(), m.StartDate().Year, m.ID())
 }
 
 // Title is the English title of the manga.

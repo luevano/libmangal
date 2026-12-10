@@ -77,11 +77,7 @@ func (m *Manga) Partial() bool {
 // At the minimum it should return "`Title` (`Year`)", else
 // "`Title` (`Year`) [`IDCode`id-`ID`]" if available.
 func (m *Manga) String() string {
-	base := m.Title() + " (" + strconv.Itoa(m.StartDate().Year)
-	if m.SeriesID == 0 {
-		return base + ")"
-	}
-	return base + ") [" + string(metadata.IDCodeMangaUpdates) + "id-" + strconv.FormatInt(m.SeriesID, 10) + "]"
+	return metadata.Name(m.Title(), m.StartDate().Year, m.ID())
 }
 
 // Title is the English title of the manga.
