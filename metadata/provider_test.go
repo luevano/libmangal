@@ -233,3 +233,35 @@ func TestGetListEntry(t *testing.T) {
 		t.Errorf("got %+v %t %v", got, found, err)
 	}
 }
+
+// with NoTitleBindings a good match isn't remembered for its title, nor can one be bound
+func TestNoTitleBindings(t *testing.T) {
+	first := &fakeMeta{id: 7, title: "Berserk"}
+	fake := &fakeProvider{byID: map[int]Metadata{7: first}, byQuery: map[string][]Metadata{"berserk": {first}}}
+	titles := newMemStore()
+	p, err := NewProviderWithCache(ProviderWithCacheOptions{
+		Provider:        fake,
+		NoTitleBindings: true,
+		CacheStore: func(_, bucketName string) (gokv.Store, error) {
+			if bucketName == CacheBucketNameTitleToID {
+				return titles, nil
+			}
+			return newMemStore(), nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = titles.Set("berserk", 42)
+	match, found, err := p.FindClosestContext(context.Background(), Query{Titles: []string{"berserk"}})
+	if err != nil || !found || match.Metadata != first || match.Bound {
+		t.Fatalf("got %+v %t %v, want the search's", match, found, err)
+	}
+	var id int
+	if ok, _ := titles.Get("berserk", &id); !ok || id != 42 {
+		t.Errorf("title binding changed to %d", id)
+	}
+	if err := p.BindTitleWithID("berserk", 7); !errors.Is(err, ErrTitleBindingsOff) {
+		t.Errorf("bind: %v", err)
+	}
+}

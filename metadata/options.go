@@ -18,6 +18,12 @@ type ProviderWithCacheOptions struct {
 	// NewProviderWithCache and closed by ProviderWithCache.Close, so the store must be safe
 	// for concurrent use (and, if file backed, not lock out other processes).
 	CacheStore func(dbName, bucketName string) (gokv.Store, error)
+
+	// NoTitleBindings turns the title bindings off: by default every good closest match
+	// is remembered as its title's id (FindClosest) and a bound title is answered with
+	// it without searching (BindTitleWithID binds one by hand). For an app with bindings
+	// of its own.
+	NoTitleBindings bool
 }
 
 // DefaultProviderWithCacheOptions constructs the default ProviderWithCacheOptions.

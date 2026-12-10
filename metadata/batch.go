@@ -276,6 +276,9 @@ func (p *ProviderWithCache) FindClosestManyContext(ctx context.Context, queries 
 		if len(titles[i]) == 0 {
 			return nil, nil, fmt.Errorf("%s: closest match: no titles", p.Info().ID)
 		}
+		if !p.bindTitles {
+			continue
+		}
 		id, ok, err := p.store.getTitleID(query.Titles[0])
 		if err != nil {
 			return nil, nil, p.cacheError(err)
@@ -352,6 +355,9 @@ func (p *ProviderWithCache) FindClosestManyContext(ctx context.Context, queries 
 			if ok {
 				matches[i].Metadata = full
 			}
+		}
+		if !p.bindTitles {
+			continue
 		}
 		if err := p.store.setTitleID(title, id); err != nil {
 			return nil, nil, p.cacheError(err)

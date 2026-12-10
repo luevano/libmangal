@@ -127,6 +127,8 @@ type Provider interface {
 type ProviderWithCache struct {
 	provider Provider
 	store    store
+	// bindTitles: not ProviderWithCacheOptions.NoTitleBindings
+	bindTitles bool
 
 	// mu guards logger, the provider may be shared by several clients
 	mu     sync.Mutex
@@ -157,9 +159,10 @@ func NewProviderWithCache(options ProviderWithCacheOptions) (*ProviderWithCache,
 	}
 
 	p := &ProviderWithCache{
-		provider: options.Provider,
-		store:    s,
-		logger:   l,
+		provider:   options.Provider,
+		store:      s,
+		bindTitles: !options.NoTitleBindings,
+		logger:     l,
 	}
 
 	return p, nil
@@ -282,8 +285,12 @@ func (p *ProviderWithCache) FindClosestContext(ctx context.Context, query Query)
 }
 
 // BindTitleWithID sets a given id to a title, so on each title search
-// the same manga metadata with that id is obtained.
+// the same manga metadata with that id is obtained. ErrTitleBindingsOff without
+// ProviderWithCacheOptions.NoTitleBindings.
 func (p *ProviderWithCache) BindTitleWithID(title string, id int) error {
+	if !p.bindTitles {
+		return fmt.Errorf("%s: bind title: %w", p.Info().ID, ErrTitleBindingsOff)
+	}
 	p.Logger().Log("binding manga title %q to manga metadata id %d on %q", title, id, p.Info().Name)
 	if strings.TrimSpace(title) == "" {
 		return fmt.Errorf("%s: bind title: empty title", p.Info().ID)

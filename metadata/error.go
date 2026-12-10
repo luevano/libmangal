@@ -17,6 +17,8 @@ var (
 	// timeout or a rate limit: e.g. no such manga, an invalid value): sending it again
 	// won't help.
 	ErrRejected = errors.New("rejected")
+	// ErrTitleBindingsOff: BindTitleWithID on a provider with NoTitleBindings.
+	ErrTitleBindingsOff = errors.New("title bindings are off")
 )
 
 // Rejected is true for a status that is ErrRejected (unauthorized aside, which the
