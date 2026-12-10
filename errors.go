@@ -42,6 +42,14 @@ var (
 	// ErrRateLimited: The site is rate limiting. Provider errors should match it,
 	// metadata.ErrRateLimited is the same value (see netutil, RetryAfter).
 	ErrRateLimited = netutil.ErrRateLimited
+
+	// ErrSiteDown: The site didn't answer (a connection error, a 5xx). Provider errors
+	// should match it (see netutil).
+	ErrSiteDown = netutil.ErrSiteDown
+
+	// ErrChallenged: The site answered with a bot challenge nothing got past. Provider
+	// errors should match it (see netutil).
+	ErrChallenged = netutil.ErrChallenged
 )
 
 // OpenError: Client.ReadChapter couldn't open the file with the default app, so no

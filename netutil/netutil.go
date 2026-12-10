@@ -24,6 +24,13 @@ var (
 
 	// ErrRateLimited: The site answered 429 (or its equivalent), see RetryAfter.
 	ErrRateLimited = errors.New("rate limited")
+
+	// ErrSiteDown: The site didn't answer (a connection error, a 5xx), it may later.
+	ErrSiteDown = errors.New("site down")
+
+	// ErrChallenged: The site answered with a bot challenge (e.g. Cloudflare's) nothing got
+	// past.
+	ErrChallenged = errors.New("challenge")
 )
 
 const (
