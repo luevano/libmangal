@@ -15,6 +15,8 @@ type Status struct {
 	Message string
 	// Done and Total count the steps (e.g. request 3 of 7), Total is 0 when there's no count.
 	Done, Total int
+	// Item is what the step is on (e.g. a manga title), may be empty.
+	Item string
 	// Minor is a routine step (e.g. the next page of results): worth showing while it
 	// happens, not worth a log line. Counted steps (Total > 0) are minor too, see IsMinor.
 	Minor bool
@@ -25,12 +27,16 @@ func (s Status) IsMinor() bool {
 	return s.Minor || s.Total > 0
 }
 
-// String is the message, followed by the count when there's one.
+// String is the message, followed by the count and the item when there are.
 func (s Status) String() string {
+	msg := s.Message
 	if s.Total > 0 {
-		return fmt.Sprintf("%s %d/%d", s.Message, s.Done, s.Total)
+		msg = fmt.Sprintf("%s %d/%d", msg, s.Done, s.Total)
 	}
-	return s.Message
+	if s.Item != "" {
+		msg += " (" + s.Item + ")"
+	}
+	return msg
 }
 
 type reporterKey struct{}
