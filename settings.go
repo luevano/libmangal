@@ -124,6 +124,10 @@ type ProviderTraits struct {
 	// Hidden: the provider isn't offered for new use (searches, provider lists, pickers),
 	// but what already uses it (downloads, library entries, watches) still loads it by id.
 	Hidden bool `json:"hidden,omitempty"`
+
+	// MetadataLinks: its mangas' metadata link to the metadata sites' ids (ExtraIDs, e.g.
+	// MangaDex's AniList and MyAnimeList links), worth asking when linking a manga.
+	MetadataLinks bool `json:"metadata_links,omitempty"`
 }
 
 // SettingsFunc returns the values the user set for a provider's settings, by key; keys
