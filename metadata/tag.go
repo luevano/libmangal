@@ -39,6 +39,12 @@ func Name(title string, year int, id ID) string {
 	return name
 }
 
+// NameOf is the metadata's Name, what every Metadata's String returns. Folder names use it
+// rather than String, which is also the display and log string.
+func NameOf(m Metadata) string {
+	return Name(m.Title(), m.StartDate().Year, m.ID())
+}
+
 // IsSiteCode is true for a metadata site's code (SiteCodes).
 func IsSiteCode(code IDCode) bool {
 	return slices.Contains(SiteCodes, code)

@@ -84,7 +84,7 @@ const DefaultTagRankMin = 60
 // At the minimum it should return "`Title` (`Year`)", else
 // "`Title` (`Year`) [`IDCode`id-`ID`]" if available.
 func (m *Manga) String() string {
-	return metadata.Name(m.Title(), m.StartDate().Year, m.ID())
+	return metadata.NameOf(m)
 }
 
 // Title is the English title of the manga.

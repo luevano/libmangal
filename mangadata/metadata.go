@@ -46,7 +46,7 @@ type Metadata struct {
 // At the minimum it should return "`Title` (`Year`)", else
 // "`Title` (`Year`) `Tag`" when the id has one (metadata.ID.Tag).
 func (m *Metadata) String() string {
-	return metadata.Name(m.Title(), m.StartDate().Year, m.ID())
+	return metadata.NameOf(m)
 }
 
 // Title is the English title of the manga.
