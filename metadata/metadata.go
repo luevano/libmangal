@@ -14,6 +14,8 @@ const (
 	FilenameBannerJPG    = "banner.jpg"
 )
 
+// Status is a manga's publication status, one of the Status constants. Providers map their
+// sites' own words to them (StatusFromWord knows the common English ones).
 type Status string
 
 const (
@@ -22,7 +24,41 @@ const (
 	StatusNotYetReleased Status = "NOT_YET_RELEASED"
 	StatusCancelled      Status = "CANCELLED"
 	StatusHiatus         Status = "HIATUS"
+	// StatusUnknown is a status the site doesn't give, or one no other constant means.
+	StatusUnknown Status = "UNKNOWN"
 )
+
+// Valid reports whether s is one of the Status constants.
+func (s Status) Valid() bool {
+	switch s {
+	case StatusFinished, StatusReleasing, StatusNotYetReleased, StatusCancelled, StatusHiatus, StatusUnknown:
+		return true
+	}
+	return false
+}
+
+// Label is the status for people, e.g. "not yet released".
+func (s Status) Label() string {
+	return strings.ToLower(strings.ReplaceAll(string(s), "_", " "))
+}
+
+// StatusFromWord is the Status of a common English word for it, in any case ("Ongoing",
+// "completed", "on hiatus", "dropped", "not yet released", ...), StatusUnknown for any other.
+func StatusFromWord(word string) Status {
+	switch strings.Join(strings.Fields(strings.NewReplacer("_", " ", "-", " ").Replace(strings.ToLower(word))), " ") {
+	case "ongoing", "releasing", "publishing":
+		return StatusReleasing
+	case "completed", "complete", "finished":
+		return StatusFinished
+	case "hiatus", "on hiatus", "on hold":
+		return StatusHiatus
+	case "cancelled", "canceled", "dropped", "discontinued":
+		return StatusCancelled
+	case "upcoming", "coming soon", "not yet released", "not yet published", "unreleased":
+		return StatusNotYetReleased
+	}
+	return StatusUnknown
+}
 
 type IDSource uint8
 
