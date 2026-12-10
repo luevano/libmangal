@@ -120,6 +120,10 @@ type ProviderTraits struct {
 	// unless the user turns them on, e.g. because of an account lockout risk. Watches the
 	// user set up are not unattended.
 	AvoidUnattended bool `json:"avoid_unattended,omitempty"`
+
+	// Hidden: the provider isn't offered for new use (searches, provider lists, pickers),
+	// but what already uses it (downloads, library entries, watches) still loads it by id.
+	Hidden bool `json:"hidden,omitempty"`
 }
 
 // SettingsFunc returns the values the user set for a provider's settings, by key; keys
