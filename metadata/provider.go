@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/luevano/libmangal/internal/fresh"
 	"github.com/luevano/libmangal/logger"
 	"github.com/philippgille/gokv"
 	"golang.org/x/mod/semver"
@@ -121,7 +122,8 @@ type Provider interface {
 // ProviderWithCache wraps a Provider with a cache and extra search behavior.
 //
 // Its methods that make requests come in pairs: Foo uses context.Background(),
-// FooContext takes a context.
+// FooContext takes a context. Under libmangal.Fresh(ctx) they skip the cached answers (title
+// bindings aren't a cache, they stay).
 type ProviderWithCache struct {
 	provider Provider
 	store    store
@@ -218,7 +220,7 @@ func (p *ProviderWithCache) SearchByIDContext(ctx context.Context, id int) (Meta
 	if err != nil {
 		return nil, false, p.cacheError(err)
 	}
-	if found && !IsPartial(meta) {
+	if found && !IsPartial(meta) && !fresh.Is(ctx) {
 		return meta, true, nil
 	}
 

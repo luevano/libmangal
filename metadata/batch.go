@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/luevano/libmangal/internal/fresh"
 )
 
 // SearchMany searches several queries, using the cache and batching what's left when the
@@ -27,7 +29,7 @@ func (p *ProviderWithCache) SearchManyContext(ctx context.Context, queries []str
 		if err != nil {
 			return nil, p.cacheError(err)
 		}
-		if found {
+		if found && !fresh.Is(ctx) {
 			cachedIDs[i] = ids
 			allIDs = append(allIDs, ids...)
 			continue
@@ -127,7 +129,7 @@ func (p *ProviderWithCache) searchByIDs(ctx context.Context, ids []int, partialO
 		if err != nil {
 			return nil, p.cacheError(err)
 		}
-		if ok && (partialOK || !IsPartial(meta)) {
+		if ok && !fresh.Is(ctx) && (partialOK || !IsPartial(meta)) {
 			found[id] = meta
 		} else if !slices.Contains(missing, id) {
 			missing = append(missing, id)
@@ -170,20 +172,7 @@ func (p *ProviderWithCache) RefreshByIDs(ids []int) (map[int]Metadata, error) {
 
 // RefreshByIDsContext is RefreshByIDs with a context.
 func (p *ProviderWithCache) RefreshByIDsContext(ctx context.Context, ids []int) (map[int]Metadata, error) {
-	var unique []int
-	for _, id := range ids {
-		if !slices.Contains(unique, id) {
-			unique = append(unique, id)
-		}
-	}
-	found := make(map[int]Metadata, len(unique))
-	if len(unique) == 0 {
-		return found, nil
-	}
-	if err := p.fetchByIDs(ctx, unique, found); err != nil {
-		return nil, err
-	}
-	return found, nil
+	return p.SearchByIDsContext(fresh.With(ctx), ids)
 }
 
 // IDsFrom maps ids of another source (e.g. IDCodeAnilist) to the provider's ids, using the
@@ -209,7 +198,7 @@ func (p *ProviderWithCache) IDsFromContext(ctx context.Context, code IDCode, ids
 		if err != nil {
 			return nil, p.cacheError(err)
 		}
-		if ok {
+		if ok && !fresh.Is(ctx) {
 			found[external] = id
 		} else {
 			missing = append(missing, external)

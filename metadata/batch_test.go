@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/luevano/libmangal/internal/fresh"
 	"github.com/philippgille/gokv"
 )
 
@@ -114,6 +115,11 @@ func TestRefreshByIDs(t *testing.T) {
 	}
 	if got, _ := p.SearchByIDsContext(ctx, []int{1}); got[1].String() != "Renamed" || fake.idsCalls != 2 {
 		t.Errorf("not cached: %v, %d calls", got, fake.idsCalls)
+	}
+	// SearchByID under Fresh skips the cache too
+	fake.byID[1] = &fakeMeta{id: 1, title: "Again"}
+	if got, _, err := p.SearchByIDContext(fresh.With(ctx), 1); err != nil || got.String() != "Again" {
+		t.Errorf("fresh: %v, %v", got, err)
 	}
 }
 
