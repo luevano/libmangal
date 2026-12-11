@@ -20,6 +20,9 @@ type Status struct {
 	// Minor is a routine step (e.g. the next page of results): worth showing while it
 	// happens, not worth a log line. Counted steps (Total > 0) are minor too, see IsMinor.
 	Minor bool
+	// Challenge is a step past a Cloudflare challenge (FlareSolverr or a headless browser
+	// solving it): the site answers, but only through it.
+	Challenge bool
 }
 
 // IsMinor is true for a routine step: Minor, or counted.
