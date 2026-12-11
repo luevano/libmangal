@@ -260,6 +260,7 @@ func (p *ProviderWithCache) FindClosestManyContext(ctx context.Context, queries 
 	matches := make([]Match, len(queries))
 	found := make([]bool, len(queries))
 	done := make([]bool, len(queries))
+	cutoff := p.MatchScore()
 	titles := make([][]string, len(queries))
 
 	bound := map[int]int{} // query index -> bound id
@@ -297,7 +298,7 @@ func (p *ProviderWithCache) FindClosestManyContext(ctx context.Context, queries 
 		for i, id := range bound {
 			// the title may be bound by the user, so it wins even if its metadata expired
 			if meta, ok := metas[id]; ok {
-				matches[i], found[i], done[i] = Match{Metadata: meta, Score: Score(queries[i], meta), Bound: true}, true, true
+				matches[i], found[i], done[i] = Match{Metadata: meta, Score: Score(queries[i], meta), Bound: true, Cutoff: cutoff}, true, true
 				continue
 			}
 			p.Logger().Log("id %d bound to title %q not found, searching by title", id, queries[i].Titles[0])
@@ -329,6 +330,7 @@ func (p *ProviderWithCache) FindClosestManyContext(ctx context.Context, queries 
 		for i, t := range pending {
 			if ranked := Rank(queries[i], byTitle[t]); len(ranked) != 0 && (!found[i] || ranked[0].Score > matches[i].Score) {
 				matches[i], found[i] = ranked[0], true
+				matches[i].Cutoff = cutoff
 			}
 			done[i] = found[i] && !matches[i].Bad()
 		}

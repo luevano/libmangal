@@ -11,7 +11,8 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// GoodMatchScore is the lowest Match.Score used automatically.
+// GoodMatchScore is the lowest Match.Score used automatically by default
+// (ProviderWithCacheOptions.MatchScore).
 const GoodMatchScore = 0.85
 
 // yearPenalty is taken from the score when the start years differ, small enough to
@@ -38,12 +39,20 @@ type Match struct {
 	// Bound is true when the result comes from a title bound by the user
 	// (ProviderWithCache.BindTitleWithID) or an id given by the provider.
 	Bound bool
+
+	// Cutoff is the lowest Score used automatically: the provider's MatchScore for its
+	// matches, GoodMatchScore when 0.
+	Cutoff float64
 }
 
-// Bad reports whether the match is too unlike the query to be used automatically.
-// It can still be shown and picked by the user.
+// Bad reports whether the match is too unlike the query to be used automatically
+// (its Score is under its Cutoff). It can still be shown and picked by the user.
 func (m Match) Bad() bool {
-	return !m.Bound && m.Score < GoodMatchScore
+	cutoff := m.Cutoff
+	if cutoff == 0 {
+		cutoff = GoodMatchScore
+	}
+	return !m.Bound && m.Score < cutoff
 }
 
 // Rank scores the metadatas against the query, best first. Ties keep the given order

@@ -201,7 +201,7 @@ func (c *Client) MatchMangasContext(
 		for i, ids := range idsOf {
 			for _, id := range ids {
 				if meta, ok := metas[id]; ok {
-					matches[i], found[i] = metadata.Match{Metadata: meta, Score: 1, Bound: true}, true
+					matches[i], found[i] = metadata.Match{Metadata: meta, Score: 1, Bound: true, Cutoff: provider.MatchScore()}, true
 					break
 				}
 			}

@@ -129,10 +129,22 @@ type ProviderWithCache struct {
 	store    store
 	// bindTitles: not ProviderWithCacheOptions.NoTitleBindings
 	bindTitles bool
+	matchScore func() float64
 
 	// mu guards logger, the provider may be shared by several clients
 	mu     sync.Mutex
 	logger *logger.Logger
+}
+
+// MatchScore is the lowest Match.Score used automatically: ProviderWithCacheOptions.MatchScore,
+// else GoodMatchScore.
+func (p *ProviderWithCache) MatchScore() float64 {
+	if p.matchScore != nil {
+		if s := p.matchScore(); s > 0 && s <= 1 {
+			return s
+		}
+	}
+	return GoodMatchScore
 }
 
 // NewProviderWithCache constructs new Provider with cache given the Provider.
@@ -162,6 +174,7 @@ func NewProviderWithCache(options ProviderWithCacheOptions) (*ProviderWithCache,
 		provider:   options.Provider,
 		store:      s,
 		bindTitles: !options.NoTitleBindings,
+		matchScore: options.MatchScore,
 		logger:     l,
 	}
 

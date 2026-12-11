@@ -93,6 +93,31 @@ func TestFindClosest(t *testing.T) {
 		}
 	})
 
+	t.Run("the provider's match score is the cutoff", func(t *testing.T) {
+		fake := &fakeProvider{byQuery: map[string][]Metadata{"Kaiju No. 8": {spinoff}}}
+		options := DefaultProviderWithCacheOptions()
+		options.Provider = fake
+		cutoff := 0.5
+		options.MatchScore = func() float64 { return cutoff }
+		options.NoTitleBindings = true
+		p, err := NewProviderWithCache(options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		match, found, err := p.FindClosest(Query{Titles: []string{"Kaiju No. 8"}})
+		if err != nil || !found || match.Metadata != spinoff || match.Bad() || match.Cutoff != 0.5 {
+			t.Fatalf("got %+v found=%t err=%v, want the spin-off as good under 0.5", match, found, err)
+		}
+		// read on each search, out of range is the default
+		cutoff = 2
+		if p.MatchScore() != GoodMatchScore {
+			t.Errorf("match score %v, want the default", p.MatchScore())
+		}
+		if match, _, _ := p.FindClosest(Query{Titles: []string{"Kaiju No. 8"}}); !match.Bad() {
+			t.Errorf("%+v isn't bad under the default", match)
+		}
+	})
+
 	t.Run("searches the title without its aside", func(t *testing.T) {
 		fake := &fakeProvider{byQuery: map[string][]Metadata{"KAIJU NO.8": {kaiju}}}
 		p := newTestProvider(t, fake)

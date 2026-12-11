@@ -24,6 +24,10 @@ type ProviderWithCacheOptions struct {
 	// it without searching (BindTitleWithID binds one by hand). For an app with bindings
 	// of its own.
 	NoTitleBindings bool
+
+	// MatchScore is the lowest Match.Score used automatically (Match.Bad), read on each
+	// search so it may change; GoodMatchScore when nil or not within (0, 1].
+	MatchScore func() float64
 }
 
 // DefaultProviderWithCacheOptions constructs the default ProviderWithCacheOptions.
