@@ -65,16 +65,37 @@ func (c *Client) SearchMetadataContext(
 	ctx context.Context,
 	manga mangadata.Manga,
 ) (metadata.Metadata, error) {
+	match, found, err := c.MatchMetadataContext(ctx, manga)
+	if !found || match.Bad() {
+		return nil, err
+	}
+	return match.Metadata, nil
+}
+
+// MatchMetadata is SearchMetadata's match: the first good one of the providers in the order
+// they were set, else the best bad one (metadata.Match.Bad), for an app that keeps it to
+// be reviewed. found is false only when no provider had a match. With a bad match err is
+// why the providers that failed did (nil if none did).
+func (c *Client) MatchMetadata(manga mangadata.Manga) (match metadata.Match, found bool, err error) {
+	return c.MatchMetadataContext(context.Background(), manga)
+}
+
+// MatchMetadataContext is MatchMetadata with a context.
+func (c *Client) MatchMetadataContext(
+	ctx context.Context,
+	manga mangadata.Manga,
+) (match metadata.Match, found bool, err error) {
 	c.logger.Log("searching metadata for manga %q on all available providers", manga)
 
 	if len(c.meta) == 0 {
-		return nil, errors.New("no metadata providers")
+		return metadata.Match{}, false, errors.New("no metadata providers")
 	}
 
 	// a failing provider shouldn't stop the others from being searched
 	var errs []error
 	// why the previous provider didn't do, for the status
 	var previous string
+	var best metadata.Match
 	for _, id := range c.metaOrder {
 		p := c.meta[id]
 		name := p.Info().Name
@@ -83,24 +104,32 @@ func (c *Client) SearchMetadataContext(
 		} else {
 			progress.Report(ctx, progress.Status{Source: "metadata", Message: fmt.Sprintf("%s, trying %s", previous, name)})
 		}
-		meta, found, err := c.SearchByMangaContext(ctx, p, manga)
+		m, ok, err := c.MatchMangaContext(ctx, p, manga)
 		if err != nil {
 			c.logger.Log("searching metadata for manga %q on %q: %s", manga, p, err)
 			errs = append(errs, err)
 			previous = name + " failed"
 			continue
 		}
-		if !found {
+		if !ok {
 			c.logger.Log("no metadata found for manga %q on %q", manga, p)
+			previous = "no " + name + " match"
+			continue
+		}
+		if m.Bad() {
+			c.logger.Log("closest metadata for manga %q on %q is a bad match (%q, score %.2f)", manga, p, m.Metadata, m.Score)
+			if !found || m.Score > best.Score {
+				best, found = m, true
+			}
 			previous = "no " + name + " match"
 			continue
 		}
 
 		c.logger.Log("found metadata for manga %q on %q", manga, p)
-		return meta, nil
+		return m, true, nil
 	}
 
-	return nil, errors.Join(errs...)
+	return best, found, errors.Join(errs...)
 }
 
 // SearchByManga is a convenience method to search given a Manga.

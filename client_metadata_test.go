@@ -158,6 +158,31 @@ func TestSearchByMangaSkipsBadMatches(t *testing.T) {
 	}
 }
 
+// a bad match is the answer only when no provider has a good one
+func TestMatchMetadata(t *testing.T) {
+	spinoff := newAniMeta(9, "Fake Manga: Side Story")
+	good := &aniMeta{Metadata: *validMeta(), id: 4, source: metadata.IDSourceKitsu}
+	good.EnglishTitle = "Fake Manga"
+	ani := &fakeMetaProvider{source: metadata.IDSourceAnilist, byQuery: map[string][]metadata.Metadata{"Fake Manga": {spinoff}}}
+	kitsu := &fakeMetaProvider{source: metadata.IDSourceKitsu, byQuery: map[string][]metadata.Metadata{"Fake Manga": {good}}}
+	manga := newFakeChapter(nil, 1).volume.manga
+	ctx := context.Background()
+
+	c := newTestClient(t, ani)
+	match, found, err := c.MatchMetadataContext(ctx, manga)
+	if err != nil || !found || match.Metadata != spinoff || !match.Bad() {
+		t.Fatalf("got %+v found=%t err=%v, want the spin-off as a bad match", match, found, err)
+	}
+	if meta, err := c.SearchMetadataContext(ctx, manga); err != nil || meta != nil {
+		t.Errorf("search: %v %v, want nothing", meta, err)
+	}
+
+	c = newTestClient(t, ani, kitsu)
+	if match, found, err := c.MatchMetadataContext(ctx, manga); err != nil || !found || match.Metadata != good || match.Bad() {
+		t.Errorf("got %+v found=%t err=%v, want Kitsu's good match", match, found, err)
+	}
+}
+
 func TestMatchMangas(t *testing.T) {
 	byID := newAniMeta(7, "Fake Manga")
 	byTitle := newAniMeta(8, "Other Manga")
