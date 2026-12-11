@@ -293,18 +293,27 @@ func (c *Client) ProviderName(provider ProviderInfo) string {
 
 // MangaName determines the manga directory name.
 func (c *Client) MangaName(manga mangadata.Manga) string {
+	if c.options.MangaNameOf != nil {
+		return c.safeName("manga", c.options.MangaNameOf(MangaNameInput(c.Info(), manga)))
+	}
 	return c.safeName("manga", c.options.MangaName(c.Info(), manga))
 }
 
 // VolumeName determines the volume directory name.
 // E.g. "Vol. 1" or "Volume 1"
 func (c *Client) VolumeName(volume mangadata.Volume) string {
+	if c.options.VolumeNameOf != nil {
+		return c.safeName("volume", c.options.VolumeNameOf(VolumeNameInput(c.Info(), volume)))
+	}
 	return c.safeName("volume", c.options.VolumeName(c.Info(), volume))
 }
 
 // ChapterName determines the chapter file name.
 // E.g. "[001] chapter 1" or "Chainsaw Man - Ch. 1"
 func (c *Client) ChapterName(chapter mangadata.Chapter, format Format) string {
+	if c.options.ChapterNameOf != nil {
+		return c.safeName("chapter", c.options.ChapterNameOf(ChapterNameInput(c.Info(), chapter))) + format.Extension()
+	}
 	return c.safeName("chapter", c.options.ChapterName(c.Info(), chapter)) + format.Extension()
 }
 

@@ -254,6 +254,10 @@ type ClientOptions struct {
 		provider ProviderInfo,
 		chapter mangadata.Chapter,
 	) string
+
+	// MangaNameOf, VolumeNameOf and ChapterNameOf, when set, are used instead of
+	// MangaName, VolumeName and ChapterName: they name from plain values (NameInput).
+	MangaNameOf, VolumeNameOf, ChapterNameOf func(NameInput) string
 }
 
 func (o ClientOptions) validate() error {
@@ -262,7 +266,7 @@ func (o ClientOptions) validate() error {
 		return errors.New("nil HTTPClient")
 	case o.FS == nil:
 		return errors.New("nil FS")
-	case o.ProviderName == nil, o.MangaName == nil, o.VolumeName == nil, o.ChapterName == nil:
+	case o.ProviderName == nil, o.MangaName == nil && o.MangaNameOf == nil, o.VolumeName == nil && o.VolumeNameOf == nil, o.ChapterName == nil && o.ChapterNameOf == nil:
 		return errors.New("nil ProviderName, MangaName, VolumeName or ChapterName")
 	}
 	return nil
@@ -280,16 +284,14 @@ func DefaultClientOptions() ClientOptions {
 		ProviderName: func(provider ProviderInfo) string {
 			return SanitizeNameOS(provider.Name)
 		},
-		MangaName: func(_ ProviderInfo, manga mangadata.Manga) string {
-			return SanitizeNameOS(manga.Info().Title)
+		MangaName: func(provider ProviderInfo, manga mangadata.Manga) string {
+			return DefaultMangaName(MangaNameInput(provider, manga))
 		},
-		VolumeName: func(_ ProviderInfo, volume mangadata.Volume) string {
-			return SanitizeNameOS(fmt.Sprintf("Vol. %.1f", volume.Info().Number))
+		VolumeName: func(provider ProviderInfo, volume mangadata.Volume) string {
+			return DefaultVolumeName(VolumeNameInput(provider, volume))
 		},
-		ChapterName: func(_ ProviderInfo, chapter mangadata.Chapter) string {
-			info := chapter.Info()
-			number := fmt.Sprintf("%06.1f", info.Number)
-			return SanitizeNameOS(fmt.Sprintf("[%s] %s", number, info.Title))
+		ChapterName: func(provider ProviderInfo, chapter mangadata.Chapter) string {
+			return DefaultChapterName(ChapterNameInput(provider, chapter))
 		},
 	}
 }
