@@ -266,6 +266,19 @@ func writeZIPFile(zipWriter *zip.Writer, name string, data []byte) error {
 	return err
 }
 
+// MangaCover gets the cover a download writes as cover.jpg.
+func (c *Client) MangaCover(manga mangadata.Manga) ([]byte, error) {
+	return c.MangaCoverContext(context.Background(), manga)
+}
+
+// MangaCoverContext gets the cover a download writes as cover.jpg: the provider's
+// (manga.Info().Cover), else its metadata's.
+func (c *Client) MangaCoverContext(ctx context.Context, manga mangadata.Manga) ([]byte, error) {
+	var buf bytes.Buffer
+	err := c.downloadMangaImage(ctx, manga, mangaImageCover, &buf)
+	return buf.Bytes(), err
+}
+
 // downloadMangaImage will download image related to manga.
 //
 // For example this can be either banner image or cover image.

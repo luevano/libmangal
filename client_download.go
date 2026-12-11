@@ -216,9 +216,7 @@ func (c *Client) downloadChapterWithMetadata(
 	if options.DownloadMangaCover {
 		path := filepath.Join(coverDir, metadata.FilenameCoverJPG)
 		downChap.CoverStatus, err = c.writeMetadataFile(path, existsFunc, options.Strict, func() ([]byte, error) {
-			var buf bytes.Buffer
-			err := c.downloadMangaImage(ctx, manga, mangaImageCover, &buf)
-			return buf.Bytes(), err
+			return c.MangaCoverContext(ctx, manga)
 		})
 		if err != nil {
 			return nil, err
