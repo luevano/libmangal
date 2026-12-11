@@ -71,7 +71,7 @@ type chapterMangaProvider struct {
 	ids map[string]string
 }
 
-func (p chapterMangaProvider) ChapterMangaID(_ context.Context, url string) (string, bool, error) {
+func (p chapterMangaProvider) MangaIDByChapterURL(_ context.Context, url string) (string, bool, error) {
 	id, ok := p.ids[url]
 	return id, ok, nil
 }
@@ -82,13 +82,13 @@ func TestChapterMangaID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if id, found, err := c.ChapterMangaID("https://x/c/1"); id != "42" || !found || err != nil {
-		t.Errorf("ChapterMangaID = %q, %v, %v; want 42", id, found, err)
+	if id, found, err := c.MangaIDByChapterURL("https://x/c/1"); id != "42" || !found || err != nil {
+		t.Errorf("MangaIDByChapterURL = %q, %v, %v; want 42", id, found, err)
 	}
-	if _, found, err := c.ChapterMangaID("https://x/c/2"); found || err != nil {
+	if _, found, err := c.MangaIDByChapterURL("https://x/c/2"); found || err != nil {
 		t.Errorf("missing: found %v, %v", found, err)
 	}
-	if _, _, err := c.ChapterMangaID("https://x/c/bad"); !errors.Is(err, ErrInvalidResult) {
+	if _, _, err := c.MangaIDByChapterURL("https://x/c/bad"); !errors.Is(err, ErrInvalidResult) {
 		t.Errorf("empty id: %v, want ErrInvalidResult", err)
 	}
 
@@ -96,7 +96,7 @@ func TestChapterMangaID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := c.ChapterMangaID("https://x/c/1"); !errors.Is(err, ErrChapterMangaIDUnsupported) {
+	if _, _, err := c.MangaIDByChapterURL("https://x/c/1"); !errors.Is(err, ErrMangaIDByChapterURLUnsupported) {
 		t.Errorf("unsupported: %v", err)
 	}
 }
@@ -106,7 +106,7 @@ type chapterURLsProvider struct {
 	urls map[string][]string
 }
 
-func (p chapterURLsProvider) MangaChapterURLs(_ context.Context, id string) ([]string, error) {
+func (p chapterURLsProvider) ChapterURLsByMangaID(_ context.Context, id string) ([]string, error) {
 	urls, ok := p.urls[id]
 	if !ok {
 		return nil, errors.New("no such manga")
@@ -120,10 +120,10 @@ func TestMangaChapterURLs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if urls, err := c.MangaChapterURLs("42"); len(urls) != 2 || err != nil {
-		t.Errorf("MangaChapterURLs = %v, %v; want 2 urls", urls, err)
+	if urls, err := c.ChapterURLsByMangaID("42"); len(urls) != 2 || err != nil {
+		t.Errorf("ChapterURLsByMangaID = %v, %v; want 2 urls", urls, err)
 	}
-	if _, err := c.MangaChapterURLs("7"); err == nil {
+	if _, err := c.ChapterURLsByMangaID("7"); err == nil {
 		t.Error("missing manga: no error")
 	}
 
@@ -131,7 +131,7 @@ func TestMangaChapterURLs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.MangaChapterURLs("42"); !errors.Is(err, ErrMangaChapterURLsUnsupported) {
+	if _, err := c.ChapterURLsByMangaID("42"); !errors.Is(err, ErrChapterURLsByMangaIDUnsupported) {
 		t.Errorf("unsupported: %v", err)
 	}
 }
@@ -165,7 +165,7 @@ type chapterMangasProvider struct {
 	err error
 }
 
-func (p chapterMangasProvider) ChapterMangaIDs(_ context.Context, urls []string) (map[string]string, error) {
+func (p chapterMangasProvider) MangaIDsByChapterURLs(_ context.Context, urls []string) (map[string]string, error) {
 	ids := map[string]string{}
 	for _, u := range urls {
 		if id, ok := p.ids[u]; ok {
@@ -181,21 +181,21 @@ func TestChapterMangaIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ids, err := c.ChapterMangaIDs([]string{"https://x/c/1", "https://x/c/2"}); len(ids) != 1 || ids["https://x/c/1"] != "42" || err != nil {
-		t.Errorf("ChapterMangaIDs = %v, %v; want 1: 42", ids, err)
+	if ids, err := c.MangaIDsByChapterURLs([]string{"https://x/c/1", "https://x/c/2"}); len(ids) != 1 || ids["https://x/c/1"] != "42" || err != nil {
+		t.Errorf("MangaIDsByChapterURLs = %v, %v; want 1: 42", ids, err)
 	}
-	if _, err := c.ChapterMangaIDs([]string{"https://x/c/bad"}); !errors.Is(err, ErrInvalidResult) {
+	if _, err := c.MangaIDsByChapterURLs([]string{"https://x/c/bad"}); !errors.Is(err, ErrInvalidResult) {
 		t.Errorf("empty id: %v, want ErrInvalidResult", err)
 	}
 	// what was found before an error is kept
 	provider.err = ErrRateLimited
 	c, _ = NewClientContext(context.Background(), fakeLoader{provider}, DefaultClientOptions())
-	if ids, err := c.ChapterMangaIDs([]string{"https://x/c/1"}); len(ids) != 1 || !errors.Is(err, ErrRateLimited) {
+	if ids, err := c.MangaIDsByChapterURLs([]string{"https://x/c/1"}); len(ids) != 1 || !errors.Is(err, ErrRateLimited) {
 		t.Errorf("error: %v, %v", ids, err)
 	}
 
 	c, _ = NewClientContext(context.Background(), fakeLoader{&fakeProvider{}}, DefaultClientOptions())
-	if _, err := c.ChapterMangaIDs([]string{"https://x/c/1"}); !errors.Is(err, ErrChapterMangaIDsUnsupported) {
+	if _, err := c.MangaIDsByChapterURLs([]string{"https://x/c/1"}); !errors.Is(err, ErrMangaIDsByChapterURLsUnsupported) {
 		t.Errorf("unsupported: %v", err)
 	}
 }

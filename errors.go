@@ -15,14 +15,14 @@ var (
 	// ErrMangaByIDUnsupported: The provider doesn't implement MangaByIDProvider.
 	ErrMangaByIDUnsupported = errors.New("manga by id unsupported")
 
-	// ErrChapterMangaIDUnsupported: The provider doesn't implement ChapterMangaIDProvider.
-	ErrChapterMangaIDUnsupported = errors.New("chapter manga id unsupported")
+	// ErrMangaIDByChapterURLUnsupported: The provider doesn't implement MangaIDByChapterURLProvider.
+	ErrMangaIDByChapterURLUnsupported = errors.New("manga id by chapter url unsupported")
 
-	// ErrChapterMangaIDsUnsupported: The provider doesn't implement ChapterMangaIDsProvider.
-	ErrChapterMangaIDsUnsupported = errors.New("chapter manga ids unsupported")
+	// ErrMangaIDsByChapterURLsUnsupported: The provider doesn't implement MangaIDsByChapterURLsProvider.
+	ErrMangaIDsByChapterURLsUnsupported = errors.New("manga ids by chapter urls unsupported")
 
-	// ErrMangaChapterURLsUnsupported: The provider doesn't implement MangaChapterURLsProvider.
-	ErrMangaChapterURLsUnsupported = errors.New("manga chapter urls unsupported")
+	// ErrChapterURLsByMangaIDUnsupported: The provider doesn't implement ChapterURLsByMangaIDProvider.
+	ErrChapterURLsByMangaIDUnsupported = errors.New("chapter urls by manga id unsupported")
 
 	// ErrMangaIDsByTitleUnsupported: The provider doesn't implement MangaIDsByTitleProvider.
 	ErrMangaIDsByTitleUnsupported = errors.New("manga ids by title unsupported")

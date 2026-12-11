@@ -237,38 +237,38 @@ type MangaByIDProvider interface {
 	MangaByID(ctx context.Context, id string) (manga mangadata.Manga, found bool, err error)
 }
 
-// ChapterMangaIDProvider is an optional interface for providers that can tell which manga
+// MangaIDByChapterURLProvider is an optional interface for providers that can tell which manga
 // a chapter belongs to from the chapter's URL (mangadata.ChapterInfo.URL) alone.
-type ChapterMangaIDProvider interface {
-	// ChapterMangaID gets the id (mangadata.MangaInfo.ID) of the manga the chapter at the
+type MangaIDByChapterURLProvider interface {
+	// MangaIDByChapterURL gets the id (mangadata.MangaInfo.ID) of the manga the chapter at the
 	// URL belongs to, as the site has it now.
 	//
 	// found is false, with a nil error, when the site has no such chapter.
-	ChapterMangaID(ctx context.Context, chapterURL string) (mangaID string, found bool, err error)
+	MangaIDByChapterURL(ctx context.Context, chapterURL string) (mangaID string, found bool, err error)
 }
 
-// ChapterMangaIDsProvider is an optional interface for providers that can tell which manga
+// MangaIDsByChapterURLsProvider is an optional interface for providers that can tell which manga
 // many chapters belong to from their URLs (mangadata.ChapterInfo.URL) in a few requests,
-// instead of one per chapter (ChapterMangaIDProvider).
-type ChapterMangaIDsProvider interface {
-	// ChapterMangaIDs gets the id (mangadata.MangaInfo.ID) of the manga each chapter at the
+// instead of one per chapter (MangaIDByChapterURLProvider).
+type MangaIDsByChapterURLsProvider interface {
+	// MangaIDsByChapterURLs gets the id (mangadata.MangaInfo.ID) of the manga each chapter at the
 	// URLs belongs to, as the site has it now, by URL as given: the site has no chapter at
 	// the URLs missing from it.
 	//
 	// On error ids holds what was found before it.
-	ChapterMangaIDs(ctx context.Context, chapterURLs []string) (ids map[string]string, err error)
+	MangaIDsByChapterURLs(ctx context.Context, chapterURLs []string) (ids map[string]string, err error)
 }
 
-// MangaChapterURLsProvider is an optional interface for providers that can list every
+// ChapterURLsByMangaIDProvider is an optional interface for providers that can list every
 // chapter URL a manga has on the site in one go, for matching chapters to their manga
 // without asking the site about each chapter.
-type MangaChapterURLsProvider interface {
-	// MangaChapterURLs gets the URL of every chapter the site has for the manga with the
+type ChapterURLsByMangaIDProvider interface {
+	// ChapterURLsByMangaID gets the URL of every chapter the site has for the manga with the
 	// given id (mangadata.MangaInfo.ID), regardless of the user's language, group or
 	// availability filters, in the same form as the provider's mangadata.ChapterInfo.URL.
 	//
 	// The list may be partial when the site doesn't show every chapter at once.
-	MangaChapterURLs(ctx context.Context, mangaID string) ([]string, error)
+	ChapterURLsByMangaID(ctx context.Context, mangaID string) ([]string, error)
 }
 
 // MangaIDsByTitleProvider is an optional interface for providers that can name the site's

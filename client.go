@@ -131,22 +131,22 @@ func (c *Client) MangaByIDContext(ctx context.Context, id string) (mangadata.Man
 	return manga, true, nil
 }
 
-// ChapterMangaID gets the id of the manga the chapter at the URL belongs to, as the site
+// MangaIDByChapterURL gets the id of the manga the chapter at the URL belongs to, as the site
 // has it now.
 //
 // found is false, with a nil error, when the site has no such chapter. If the provider
-// doesn't implement ChapterMangaIDProvider the error matches ErrChapterMangaIDUnsupported.
-func (c *Client) ChapterMangaID(chapterURL string) (string, bool, error) {
-	return c.ChapterMangaIDContext(context.Background(), chapterURL)
+// doesn't implement MangaIDByChapterURLProvider the error matches ErrMangaIDByChapterURLUnsupported.
+func (c *Client) MangaIDByChapterURL(chapterURL string) (string, bool, error) {
+	return c.MangaIDByChapterURLContext(context.Background(), chapterURL)
 }
 
-// ChapterMangaIDContext is ChapterMangaID with a context.
-func (c *Client) ChapterMangaIDContext(ctx context.Context, chapterURL string) (string, bool, error) {
-	p, ok := c.provider.(ChapterMangaIDProvider)
+// MangaIDByChapterURLContext is MangaIDByChapterURL with a context.
+func (c *Client) MangaIDByChapterURLContext(ctx context.Context, chapterURL string) (string, bool, error) {
+	p, ok := c.provider.(MangaIDByChapterURLProvider)
 	if !ok {
-		return "", false, fmt.Errorf("provider %q: %w", c.provider.Info().ID, ErrChapterMangaIDUnsupported)
+		return "", false, fmt.Errorf("provider %q: %w", c.provider.Info().ID, ErrMangaIDByChapterURLUnsupported)
 	}
-	id, found, err := p.ChapterMangaID(ctx, chapterURL)
+	id, found, err := p.MangaIDByChapterURL(ctx, chapterURL)
 	if err != nil {
 		return "", false, fmt.Errorf("get manga id of chapter %q: %w", chapterURL, err)
 	}
@@ -156,23 +156,23 @@ func (c *Client) ChapterMangaIDContext(ctx context.Context, chapterURL string) (
 	return id, found, nil
 }
 
-// ChapterMangaIDs gets the id of the manga each chapter at the URLs belongs to, as the
+// MangaIDsByChapterURLs gets the id of the manga each chapter at the URLs belongs to, as the
 // site has it now, by URL as given, in a few requests: the site has no chapter at the
 // URLs missing from it. On error ids holds what was found before it.
 //
-// If the provider doesn't implement ChapterMangaIDsProvider the error matches
-// ErrChapterMangaIDsUnsupported.
-func (c *Client) ChapterMangaIDs(chapterURLs []string) (map[string]string, error) {
-	return c.ChapterMangaIDsContext(context.Background(), chapterURLs)
+// If the provider doesn't implement MangaIDsByChapterURLsProvider the error matches
+// ErrMangaIDsByChapterURLsUnsupported.
+func (c *Client) MangaIDsByChapterURLs(chapterURLs []string) (map[string]string, error) {
+	return c.MangaIDsByChapterURLsContext(context.Background(), chapterURLs)
 }
 
-// ChapterMangaIDsContext is ChapterMangaIDs with a context.
-func (c *Client) ChapterMangaIDsContext(ctx context.Context, chapterURLs []string) (map[string]string, error) {
-	p, ok := c.provider.(ChapterMangaIDsProvider)
+// MangaIDsByChapterURLsContext is MangaIDsByChapterURLs with a context.
+func (c *Client) MangaIDsByChapterURLsContext(ctx context.Context, chapterURLs []string) (map[string]string, error) {
+	p, ok := c.provider.(MangaIDsByChapterURLsProvider)
 	if !ok {
-		return nil, fmt.Errorf("provider %q: %w", c.provider.Info().ID, ErrChapterMangaIDsUnsupported)
+		return nil, fmt.Errorf("provider %q: %w", c.provider.Info().ID, ErrMangaIDsByChapterURLsUnsupported)
 	}
-	ids, err := p.ChapterMangaIDs(ctx, chapterURLs)
+	ids, err := p.MangaIDsByChapterURLs(ctx, chapterURLs)
 	for chapterURL, id := range ids {
 		if id == "" {
 			return nil, fmt.Errorf("get manga id of chapter %q: provider %q: no id: %w", chapterURL, c.provider.Info().ID, ErrInvalidResult)
@@ -184,23 +184,23 @@ func (c *Client) ChapterMangaIDsContext(ctx context.Context, chapterURLs []strin
 	return ids, nil
 }
 
-// MangaChapterURLs gets the URL of every chapter the site has for the manga with the
+// ChapterURLsByMangaID gets the URL of every chapter the site has for the manga with the
 // given id, unfiltered, in the same form as mangadata.ChapterInfo.URL. The list may be
 // partial when the site doesn't show every chapter at once.
 //
-// If the provider doesn't implement MangaChapterURLsProvider the error matches
-// ErrMangaChapterURLsUnsupported.
-func (c *Client) MangaChapterURLs(mangaID string) ([]string, error) {
-	return c.MangaChapterURLsContext(context.Background(), mangaID)
+// If the provider doesn't implement ChapterURLsByMangaIDProvider the error matches
+// ErrChapterURLsByMangaIDUnsupported.
+func (c *Client) ChapterURLsByMangaID(mangaID string) ([]string, error) {
+	return c.ChapterURLsByMangaIDContext(context.Background(), mangaID)
 }
 
-// MangaChapterURLsContext is MangaChapterURLs with a context.
-func (c *Client) MangaChapterURLsContext(ctx context.Context, mangaID string) ([]string, error) {
-	p, ok := c.provider.(MangaChapterURLsProvider)
+// ChapterURLsByMangaIDContext is ChapterURLsByMangaID with a context.
+func (c *Client) ChapterURLsByMangaIDContext(ctx context.Context, mangaID string) ([]string, error) {
+	p, ok := c.provider.(ChapterURLsByMangaIDProvider)
 	if !ok {
-		return nil, fmt.Errorf("provider %q: %w", c.provider.Info().ID, ErrMangaChapterURLsUnsupported)
+		return nil, fmt.Errorf("provider %q: %w", c.provider.Info().ID, ErrChapterURLsByMangaIDUnsupported)
 	}
-	urls, err := p.MangaChapterURLs(ctx, mangaID)
+	urls, err := p.ChapterURLsByMangaID(ctx, mangaID)
 	if err != nil {
 		return nil, fmt.Errorf("get chapter urls of manga %q: %w", mangaID, err)
 	}
