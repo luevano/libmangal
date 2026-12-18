@@ -1,10 +1,7 @@
 package libmangal
 
 import (
-	"archive/tar"
-	"archive/zip"
 	"bytes"
-	"compress/gzip"
 	"context"
 	"fmt"
 	"io"
@@ -12,11 +9,9 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/luevano/libmangal/mangadata"
 	"github.com/luevano/libmangal/metadata"
-	"github.com/pdfcpu/pdfcpu/pkg/api"
 )
 
 type mangaImage string
@@ -31,14 +26,19 @@ var pageExtension = regexp.MustCompile(`^\.[A-Za-z0-9]{1,8}$`)
 // pageName is the file (or archive entry) name of the i-th page (0-based), with the
 // extension of what its image really is once it has one: sites answer WebP under a .jpg url.
 func pageName(i int, page mangadata.Page) (string, error) {
-	ext := page.Extension()
+	var image []byte
+	if p, ok := page.(mangadata.PageWithImage); ok {
+		image = p.Image()
+	}
+	return imageName(i, image, page.Extension())
+}
+
+// imageName is pageName of an image and its extension.
+func imageName(i int, image []byte, ext string) (string, error) {
 	if !pageExtension.MatchString(ext) {
 		return "", fmt.Errorf("page %d: invalid extension %q", i+1, ext)
 	}
-	if p, ok := page.(mangadata.PageWithImage); ok {
-		ext = contentExtension(p.Image(), ext)
-	}
-	return fmt.Sprintf("%04d%s", i+1, ext), nil
+	return fmt.Sprintf("%04d%s", i+1, contentExtension(image, ext)), nil
 }
 
 // contentExtension is the extension of the image's content, ext if that's what it already
@@ -129,141 +129,6 @@ func (c *Client) getComicInfoXML(
 		}
 	}
 	return metadata.ToComicInfoXML(mangaChapter.Volume().Manga().Metadata(), metaChapter), nil
-}
-
-// savePDF saves pages in FormatPDF
-func (c *Client) savePDF(
-	ctx context.Context,
-	pages []mangadata.PageWithImage,
-	out io.Writer,
-) error {
-	c.logger.Log("saving %d pages as PDF", len(pages))
-
-	// convert to readers
-	images := make([]io.Reader, len(pages))
-	for i, page := range pages {
-		images[i] = bytes.NewReader(pdfImage(page.Image()))
-	}
-
-	return api.ImportImages(ctx, nil, out, images, nil, nil)
-}
-
-// saveCBZ saves pages in FormatCBZ
-func (c *Client) saveCBZ(
-	pages []mangadata.PageWithImage,
-	out io.Writer,
-	comicInfoXml *metadata.ComicInfoXML,
-	options metadata.ComicInfoXMLOptions,
-) (metadata.DownloadStatus, error) {
-	c.logger.Log("saving %d pages as CBZ", len(pages))
-
-	zipWriter := zip.NewWriter(out)
-	if err := writeZIPPages(zipWriter, pages); err != nil {
-		return "", err
-	}
-
-	ciXmlStatus := metadata.DownloadStatusMissingMetadata
-	if comicInfoXml != nil {
-		ciXmlStatus = metadata.DownloadStatusNew
-		marshalled, err := comicInfoXml.Marshal(options)
-		if err != nil {
-			return "", err
-		}
-		if err := writeZIPFile(zipWriter, metadata.FilenameComicInfoXML, marshalled); err != nil {
-			return "", err
-		}
-	}
-
-	// closing writes the central directory
-	if err := zipWriter.Close(); err != nil {
-		return "", err
-	}
-	return ciXmlStatus, nil
-}
-
-func (c *Client) saveTAR(
-	pages []mangadata.PageWithImage,
-	out io.Writer,
-) error {
-	c.logger.Log("saving %d pages as TAR", len(pages))
-
-	tarWriter := tar.NewWriter(out)
-
-	for i, page := range pages {
-		name, err := pageName(i, page)
-		if err != nil {
-			return err
-		}
-		image := page.Image()
-		err = tarWriter.WriteHeader(&tar.Header{
-			Name:    name,
-			Size:    int64(len(image)),
-			Mode:    int64(c.options.ModeFile),
-			ModTime: time.Now(),
-		})
-		if err != nil {
-			return err
-		}
-
-		_, err = tarWriter.Write(image)
-		if err != nil {
-			return err
-		}
-	}
-
-	return tarWriter.Close()
-}
-
-func (c *Client) saveTARGZ(
-	pages []mangadata.PageWithImage,
-	out io.Writer,
-) error {
-	c.logger.Log("bundling TAR into GZIP")
-
-	gzipWriter := gzip.NewWriter(out)
-	if err := c.saveTAR(pages, gzipWriter); err != nil {
-		return err
-	}
-	return gzipWriter.Close()
-}
-
-func (c *Client) saveZIP(
-	pages []mangadata.PageWithImage,
-	out io.Writer,
-) error {
-	c.logger.Log("saving %d pages as ZIP", len(pages))
-
-	zipWriter := zip.NewWriter(out)
-	if err := writeZIPPages(zipWriter, pages); err != nil {
-		return err
-	}
-	return zipWriter.Close()
-}
-
-func writeZIPPages(zipWriter *zip.Writer, pages []mangadata.PageWithImage) error {
-	for i, page := range pages {
-		name, err := pageName(i, page)
-		if err != nil {
-			return err
-		}
-		if err := writeZIPFile(zipWriter, name, page.Image()); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func writeZIPFile(zipWriter *zip.Writer, name string, data []byte) error {
-	writer, err := zipWriter.CreateHeader(&zip.FileHeader{
-		Name:     name,
-		Method:   zip.Store,
-		Modified: time.Now(),
-	})
-	if err != nil {
-		return err
-	}
-	_, err = writer.Write(data)
-	return err
 }
 
 // MangaCover gets the cover a download writes as cover.jpg.

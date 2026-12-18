@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"sync"
-	"time"
 
 	"github.com/luevano/libmangal/mangadata"
 	"github.com/luevano/libmangal/metadata"
@@ -357,36 +356,31 @@ func (c *Client) writeChapter(
 	out io.Writer,
 	options DownloadOptions,
 ) (metadata.DownloadStatus, error) {
-	// Only CBZ writes the ComicInfo.xml, so by default it's skipped
+	c.logger.Log("saving %d pages as %s", len(downloadedPages), options.Format)
+	write := WriteOptions{
+		ComicInfoXMLOptions: options.ComicInfoXMLOptions,
+		FileMode:            c.options.ModeFile,
+	}
+	// only CBZ writes the ComicInfo.xml, so by default it's skipped
 	ciXMLStatus := metadata.DownloadStatusSkip
-	var err error
 	switch options.Format {
-	case FormatPDF:
-		err = c.savePDF(ctx, downloadedPages, out)
-	case FormatTAR:
-		err = c.saveTAR(downloadedPages, out)
-	case FormatTARGZ:
-		err = c.saveTARGZ(downloadedPages, out)
-	case FormatZIP:
-		err = c.saveZIP(downloadedPages, out)
 	case FormatCBZ:
-		var comicInfoXML *metadata.ComicInfoXML
-		ciXMLFailed := false
+		ciXMLStatus = metadata.DownloadStatusMissingMetadata
 		if options.WriteComicInfoXML {
-			comicInfoXML, err = c.chapterComicInfoXML(chapter, len(downloadedPages), options.Strict)
+			comicInfoXML, err := c.chapterComicInfoXML(chapter, len(downloadedPages), options.Strict)
 			if err != nil {
 				return "", err
 			}
-			ciXMLFailed = comicInfoXML == nil && metadata.Validate(chapter.Volume().Manga().Metadata()) == nil
-		}
-
-		ciXMLStatus, err = c.saveCBZ(downloadedPages, out, comicInfoXML, options.ComicInfoXMLOptions)
-		if ciXMLFailed {
-			ciXMLStatus = metadata.DownloadStatusFailed
+			write.ComicInfoXML = comicInfoXML
+			switch {
+			case comicInfoXML != nil:
+				ciXMLStatus = metadata.DownloadStatusNew
+			case metadata.Validate(chapter.Volume().Manga().Metadata()) == nil:
+				ciXMLStatus = metadata.DownloadStatusFailed
+			}
 		}
 	case FormatEPUB:
-		var comicInfoXML *metadata.ComicInfoXML
-		comicInfoXML, err = c.chapterComicInfoXML(chapter, len(downloadedPages), options.Strict)
+		comicInfoXML, err := c.chapterComicInfoXML(chapter, len(downloadedPages), options.Strict)
 		if err != nil {
 			return "", err
 		}
@@ -394,18 +388,13 @@ func (c *Client) writeChapter(
 		if title == "" {
 			title = fmt.Sprintf("Chapter %s", strconv.FormatFloat(float64(chapter.Info().Number), 'f', -1, 32))
 		}
-		err = c.saveEPUB(downloadedPages, out, epubBook{
-			id:        epubID(c.Info(), chapter),
-			title:     title,
-			comicInfo: comicInfoXML,
-			options:   options.ComicInfoXMLOptions,
-			modified:  time.Now(),
-		})
-	default:
-		err = fmt.Errorf("unknown format %d", options.Format)
+		write.ComicInfoXML = comicInfoXML
+		write.Title = title
+		write.ID = epubID(c.Info(), chapter)
+		write.RightToLeft = comicInfoXML != nil && metadata.RightToLeft(comicInfoXML.Country)
 	}
-	if err != nil {
-		return "", fmt.Errorf("write %s: %w", options.Format, err)
+	if err := WritePagesContext(ctx, out, options.Format, pageImages(downloadedPages), write); err != nil {
+		return "", err
 	}
 	return ciXMLStatus, nil
 }

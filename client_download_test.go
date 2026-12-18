@@ -245,19 +245,12 @@ func TestDownloadRejectsBadPageExtension(t *testing.T) {
 }
 
 func TestPageNameInArchives(t *testing.T) {
-	chapter := newFakeChapter(validMeta(), 1)
-	chapter.ext = "/../../x"
-	pages := []mangadata.PageWithImage{&pageWithImage{Page: &fakePage{chapter: chapter, n: 1}, image: []byte("x")}}
-	c := newTestClient(t)
-	var buf strings.Builder
-	if _, err := c.saveCBZ(pages, &buf, nil, metadata.DefaultComicInfoOptions()); err == nil {
-		t.Error("CBZ: no error")
-	}
-	if err := c.saveZIP(pages, &buf); err == nil {
-		t.Error("ZIP: no error")
-	}
-	if err := c.saveTAR(pages, &buf); err == nil {
-		t.Error("TAR: no error")
+	pages := []PageImage{{Image: []byte("x"), Extension: "/../../x"}}
+	for _, format := range []Format{FormatCBZ, FormatZIP, FormatTAR, FormatEPUB} {
+		var buf strings.Builder
+		if err := WritePages(&buf, format, pages, WriteOptions{Title: "t"}); err == nil {
+			t.Errorf("%s: no error", format)
+		}
 	}
 }
 

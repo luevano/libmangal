@@ -3,8 +3,10 @@ package libmangal
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"crypto/sha1"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"hash/crc32"
 	"image"
@@ -20,7 +22,6 @@ import (
 	_ "golang.org/x/image/webp"
 
 	"github.com/luevano/libmangal/mangadata"
-	"github.com/luevano/libmangal/metadata"
 )
 
 // epubMediaTypes are the EPUB 3.3 core image media types, by image.DecodeConfig's format name.
@@ -31,21 +32,20 @@ var epubMediaTypes = map[string]string{
 	"webp": "image/webp",
 }
 
-// epubBook is what saveEPUB needs besides the pages.
-type epubBook struct {
-	// id is the unique identifier (a urn).
-	id string
-	// title of the book, required.
-	title string
-	// comicInfo is the metadata, nil if there's none.
-	comicInfo *metadata.ComicInfoXML
-	options   metadata.ComicInfoXMLOptions
-	modified  time.Time
-}
-
-// saveEPUB saves pages in FormatEPUB: a fixed-layout EPUB 3, one page per image.
-func (c *Client) saveEPUB(pages []mangadata.PageWithImage, out io.Writer, book epubBook) error {
-	c.logger.Log("saving %d pages as EPUB", len(pages))
+// writeEPUB writes pages as FormatEPUB: a fixed-layout EPUB 3, one page per image.
+func writeEPUB(ctx context.Context, pages []PageImage, out io.Writer, book WriteOptions) error {
+	if book.Title == "" && book.ComicInfoXML != nil {
+		book.Title = book.ComicInfoXML.Title
+	}
+	if book.Title == "" {
+		return errors.New("an epub needs a title")
+	}
+	if book.ID == "" {
+		book.ID = epubContentID(pages)
+	}
+	if book.Modified.IsZero() {
+		book.Modified = time.Now()
+	}
 
 	type epubPage struct {
 		name, mediaType string
@@ -53,11 +53,11 @@ func (c *Client) saveEPUB(pages []mangadata.PageWithImage, out io.Writer, book e
 	}
 	epubPages := make([]epubPage, len(pages))
 	for i, page := range pages {
-		name, err := pageName(i, page)
+		name, err := imageName(i, page.Image, page.Extension)
 		if err != nil {
 			return err
 		}
-		cfg, format, err := image.DecodeConfig(bytes.NewReader(page.Image()))
+		cfg, format, err := image.DecodeConfig(bytes.NewReader(page.Image))
 		if err != nil {
 			return fmt.Errorf("page %d: %w", i+1, err)
 		}
@@ -79,9 +79,9 @@ func (c *Client) saveEPUB(pages []mangadata.PageWithImage, out io.Writer, book e
 
 	var opf bytes.Buffer
 	opf.WriteString(xml.Header)
-	opf.WriteString(`<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid" xml:lang="` + xmlEscape(book.language()) + `">` + "\n")
+	opf.WriteString(`<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid" xml:lang="` + xmlEscape(epubLanguage(book)) + `">` + "\n")
 	opf.WriteString(`  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">` + "\n")
-	book.writeMetadata(&opf)
+	writeEPUBMetadata(&opf, book)
 	opf.WriteString("    <meta property=\"rendition:layout\">pre-paginated</meta>\n")
 	opf.WriteString("    <meta property=\"rendition:spread\">landscape</meta>\n")
 	opf.WriteString("    <meta property=\"rendition:orientation\">auto</meta>\n")
@@ -96,7 +96,7 @@ func (c *Client) saveEPUB(pages []mangadata.PageWithImage, out io.Writer, book e
 		fmt.Fprintf(&opf, `    <item id="i%04d" href="images/%s" media-type="%s"%s/>`+"\n", i+1, page.name, page.mediaType, cover)
 	}
 	opf.WriteString("  </manifest>\n")
-	if book.rightToLeft() {
+	if book.RightToLeft {
 		opf.WriteString(`  <spine page-progression-direction="rtl">` + "\n")
 	} else {
 		opf.WriteString("  <spine>\n")
@@ -114,7 +114,7 @@ func (c *Client) saveEPUB(pages []mangadata.PageWithImage, out io.Writer, book e
 <head><title>%[1]s</title></head>
 <body><nav epub:type="toc"><ol><li><a href="pages/0001.xhtml">%[1]s</a></li></ol></nav></body>
 </html>
-`, xmlEscape(book.title))
+`, xmlEscape(book.Title))
 	if err := writeZIPDeflated(zipWriter, "OEBPS/nav.xhtml", []byte(nav)); err != nil {
 		return err
 	}
@@ -135,7 +135,10 @@ func (c *Client) saveEPUB(pages []mangadata.PageWithImage, out io.Writer, book e
 		}
 	}
 	for i, page := range pages {
-		if err := writeZIPFile(zipWriter, "OEBPS/images/"+epubPages[i].name, page.Image()); err != nil {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := writeZIPFile(zipWriter, "OEBPS/images/"+epubPages[i].name, page.Image); err != nil {
 			return err
 		}
 	}
@@ -149,34 +152,31 @@ const epubContainerXML = xml.Header + `<container version="1.0" xmlns="urn:oasis
 </container>
 `
 
-func (b epubBook) language() string {
+func epubLanguage(b WriteOptions) string {
 	switch {
-	case b.options.LanguageISO != "":
-		return b.options.LanguageISO
-	case b.comicInfo != nil && b.comicInfo.LanguageISO != "":
-		return b.comicInfo.LanguageISO
+	case b.Language != "":
+		return b.Language
+	case b.ComicInfoXMLOptions.LanguageISO != "":
+		return b.ComicInfoXMLOptions.LanguageISO
+	case b.ComicInfoXML != nil && b.ComicInfoXML.LanguageISO != "":
+		return b.ComicInfoXML.LanguageISO
 	default:
 		return "und"
 	}
 }
 
-// rightToLeft is the reading direction, only known with metadata (like ComicInfo.xml's Manga).
-func (b epubBook) rightToLeft() bool {
-	return b.comicInfo != nil && metadata.RightToLeft(b.comicInfo.Country)
-}
-
-func (b epubBook) writeMetadata(w *bytes.Buffer) {
+func writeEPUBMetadata(w *bytes.Buffer, b WriteOptions) {
 	element := func(name, value string) {
 		if value != "" {
 			fmt.Fprintf(w, "    <%s>%s</%s>\n", name, xmlEscape(value), name)
 		}
 	}
-	fmt.Fprintf(w, "    <dc:identifier id=\"uid\">%s</dc:identifier>\n", xmlEscape(b.id))
-	element("dc:title", b.title)
-	element("dc:language", b.language())
-	fmt.Fprintf(w, "    <meta property=\"dcterms:modified\">%s</meta>\n", b.modified.UTC().Format("2006-01-02T15:04:05Z"))
+	fmt.Fprintf(w, "    <dc:identifier id=\"uid\">%s</dc:identifier>\n", xmlEscape(b.ID))
+	element("dc:title", b.Title)
+	element("dc:language", epubLanguage(b))
+	fmt.Fprintf(w, "    <meta property=\"dcterms:modified\">%s</meta>\n", b.Modified.UTC().Format("2006-01-02T15:04:05Z"))
 
-	ci := b.comicInfo
+	ci := b.ComicInfoXML
 	if ci == nil {
 		return
 	}
@@ -196,7 +196,7 @@ func (b epubBook) writeMetadata(w *bytes.Buffer) {
 		element("dc:subject", genre)
 	}
 	element("dc:source", ci.Web)
-	element("dc:date", b.date())
+	element("dc:date", epubDate(b))
 	if ci.Series != "" {
 		fmt.Fprintf(w, "    <meta property=\"belongs-to-collection\" id=\"series\">%s</meta>\n", xmlEscape(ci.Series))
 		w.WriteString("    <meta refines=\"#series\" property=\"collection-type\">series</meta>\n")
@@ -206,13 +206,13 @@ func (b epubBook) writeMetadata(w *bytes.Buffer) {
 	}
 }
 
-// date of the chapter as YYYY[-MM[-DD]], following ComicInfoXMLOptions' AddDate/AlternativeDate.
-func (b epubBook) date() string {
-	if !b.options.AddDate {
+// epubDate is the chapter's date as YYYY[-MM[-DD]], following ComicInfoXMLOptions' AddDate/AlternativeDate.
+func epubDate(b WriteOptions) string {
+	if !b.ComicInfoXMLOptions.AddDate {
 		return ""
 	}
-	year, month, day := b.comicInfo.Year, b.comicInfo.Month, b.comicInfo.Day
-	if alt := b.options.AlternativeDate; alt != nil {
+	year, month, day := b.ComicInfoXML.Year, b.ComicInfoXML.Month, b.ComicInfoXML.Day
+	if alt := b.ComicInfoXMLOptions.AlternativeDate; alt != nil {
 		year, month, day = alt.Year, alt.Month, alt.Day
 	}
 	switch {
@@ -227,11 +227,25 @@ func (b epubBook) date() string {
 	}
 }
 
+// epubContentID is a urn:uuid of the pages' contents, for a book with no other identity.
+func epubContentID(pages []PageImage) string {
+	h := sha1.New()
+	for _, page := range pages {
+		h.Write(page.Image)
+	}
+	return urnUUID(h.Sum(nil))
+}
+
 // epubID is a name-based urn:uuid (RFC 9562 v5 layout) of the chapter, the same on every download.
 func epubID(provider ProviderInfo, chapter mangadata.Chapter) string {
 	manga := chapter.Volume().Manga().Info()
 	info := chapter.Info()
 	sum := sha1.Sum([]byte(strings.Join([]string{provider.ID, manga.ID, info.URL, strconv.FormatFloat(float64(info.Number), 'f', -1, 32), info.Title}, "\x00")))
+	return urnUUID(sum[:])
+}
+
+// urnUUID is a SHA-1 sum as a urn:uuid in the RFC 9562 v5 layout.
+func urnUUID(sum []byte) string {
 	sum[6] = sum[6]&0x0f | 0x50
 	sum[8] = sum[8]&0x3f | 0x80
 	return fmt.Sprintf("urn:uuid:%x-%x-%x-%x-%x", sum[0:4], sum[4:6], sum[6:8], sum[8:10], sum[10:16])

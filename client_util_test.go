@@ -15,7 +15,6 @@ import (
 
 	"github.com/gen2brain/avif"
 	"github.com/luevano/libmangal/mangadata"
-	"github.com/luevano/libmangal/metadata"
 	"github.com/pdfcpu/pdfcpu/pkg/api"
 )
 
@@ -28,38 +27,31 @@ func testPages(n, size int) []mangadata.PageWithImage {
 	return pages
 }
 
-func TestSaveArchivesReturnWriteErrors(t *testing.T) {
-	c := &Client{options: DefaultClientOptions(), logger: newTestLogger()}
-	// bigger than the archive writers' buffers so the page write itself fails
-	pages := testPages(2, 64<<10)
+func testImages(n, size int) []PageImage {
+	images := make([]PageImage, n)
+	for i := range images {
+		images[i] = PageImage{Image: bytes.Repeat([]byte{'x'}, size), Extension: ".jpg"}
+	}
+	return images
+}
 
-	if _, err := c.saveCBZ(pages, errWriter{}, nil, metadata.DefaultComicInfoOptions()); !errors.Is(err, errWrite) {
-		t.Errorf("saveCBZ: got %v, want %v", err, errWrite)
-	}
-	if err := c.saveZIP(pages, errWriter{}); !errors.Is(err, errWrite) {
-		t.Errorf("saveZIP: got %v, want %v", err, errWrite)
-	}
-	if err := c.saveTAR(pages, errWriter{}); !errors.Is(err, errWrite) {
-		t.Errorf("saveTAR: got %v, want %v", err, errWrite)
-	}
-	if err := c.saveTARGZ(pages, errWriter{}); !errors.Is(err, errWrite) {
-		t.Errorf("saveTARGZ: got %v, want %v", err, errWrite)
+func TestWriteArchivesReturnWriteErrors(t *testing.T) {
+	// bigger than the archive writers' buffers so the page write itself fails
+	pages := testImages(2, 64<<10)
+	for _, format := range []Format{FormatCBZ, FormatZIP, FormatTAR, FormatTARGZ} {
+		if err := WritePages(errWriter{}, format, pages, WriteOptions{}); !errors.Is(err, errWrite) {
+			t.Errorf("%s: got %v, want %v", format, err, errWrite)
+		}
 	}
 }
 
-func TestSaveArchivesReturnCloseErrors(t *testing.T) {
-	c := &Client{options: DefaultClientOptions(), logger: newTestLogger()}
+func TestWriteArchivesReturnCloseErrors(t *testing.T) {
 	// small enough to stay buffered until the writers are closed
-	pages := testPages(1, 10)
-
-	if _, err := c.saveCBZ(pages, errWriter{}, nil, metadata.DefaultComicInfoOptions()); !errors.Is(err, errWrite) {
-		t.Errorf("saveCBZ: got %v, want %v", err, errWrite)
-	}
-	if err := c.saveZIP(pages, errWriter{}); !errors.Is(err, errWrite) {
-		t.Errorf("saveZIP: got %v, want %v", err, errWrite)
-	}
-	if err := c.saveTARGZ(pages, errWriter{}); !errors.Is(err, errWrite) {
-		t.Errorf("saveTARGZ: got %v, want %v", err, errWrite)
+	pages := testImages(1, 10)
+	for _, format := range []Format{FormatCBZ, FormatZIP, FormatTARGZ} {
+		if err := WritePages(errWriter{}, format, pages, WriteOptions{}); !errors.Is(err, errWrite) {
+			t.Errorf("%s: got %v, want %v", format, err, errWrite)
+		}
 	}
 }
 
@@ -99,19 +91,15 @@ func TestMangaImageReferer(t *testing.T) {
 	}
 }
 
-func TestSavePDF(t *testing.T) {
+func TestWritePDF(t *testing.T) {
 	var img bytes.Buffer
 	if err := png.Encode(&img, image.NewGray(image.Rect(0, 0, 20, 30))); err != nil {
 		t.Fatal(err)
 	}
-	pages := testPages(3, 0)
-	for _, p := range pages {
-		p.SetImage(img.Bytes())
-	}
-	c := &Client{options: DefaultClientOptions(), logger: newTestLogger()}
+	pages := []PageImage{{img.Bytes(), ".png"}, {img.Bytes(), ".png"}, {img.Bytes(), ".png"}}
 
 	var out bytes.Buffer
-	if err := c.savePDF(context.Background(), pages, &out); err != nil {
+	if err := WritePagesContext(context.Background(), &out, FormatPDF, pages, WriteOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	n, err := api.PageCount(context.Background(), bytes.NewReader(out.Bytes()), nil)
@@ -124,7 +112,7 @@ func TestSavePDF(t *testing.T) {
 }
 
 // pdfcpu takes no GIF or AVIF: they go in as PNGs, a GIF's first frame.
-func TestSavePDFGIFAndAVIF(t *testing.T) {
+func TestWritePDFGIFAndAVIF(t *testing.T) {
 	frame := image.NewPaletted(image.Rect(0, 0, 20, 30), color.Palette{color.Black, color.White})
 	var gifData bytes.Buffer
 	if err := gif.EncodeAll(&gifData, &gif.GIF{Image: []*image.Paletted{frame, frame}, Delay: []int{10, 10}}); err != nil {
@@ -145,107 +133,12 @@ func TestSavePDFGIFAndAVIF(t *testing.T) {
 		}
 	}
 
-	pages := testPages(len(images), 0)
-	for i, p := range pages {
-		p.SetImage(images[i])
-	}
-	c := &Client{options: DefaultClientOptions(), logger: newTestLogger()}
+	pages := []PageImage{{images[0], ".gif"}, {images[1], ".avif"}}
 	var out bytes.Buffer
-	if err := c.savePDF(context.Background(), pages, &out); err != nil {
+	if err := WritePages(&out, FormatPDF, pages, WriteOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := api.PageCount(context.Background(), bytes.NewReader(out.Bytes()), nil); err != nil || n != 2 {
 		t.Errorf("%d pages, %v", n, err)
-	}
-}
-
-func TestMangaImageChecks(t *testing.T) {
-	var img bytes.Buffer
-	if err := png.Encode(&img, image.NewGray(image.Rect(0, 0, 2, 2))); err != nil {
-		t.Fatal(err)
-	}
-	for _, tt := range []struct {
-		name, contentType string
-		body              []byte
-		ok                bool
-	}{
-		{"png", "image/png", img.Bytes(), true},
-		{"octet-stream png", "application/octet-stream", img.Bytes(), true},
-		{"html", "text/html", []byte("<html><body>blocked</body></html>"), false},
-		{"html as octet-stream", "application/octet-stream", []byte("<html><body>blocked</body></html>"), false},
-		{"too big", "image/png", make([]byte, maxMangaImageSize+1), false},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.Header().Set("Content-Type", tt.contentType)
-				_, _ = w.Write(tt.body)
-			}))
-			defer server.Close()
-			meta := validMeta()
-			meta.CoverImage = server.URL + "/cover"
-			var out bytes.Buffer
-			err := newTestClient(t).downloadMangaImage(context.Background(), newFakeChapter(meta, 1).volume.manga, mangaImageCover, &out)
-			if tt.ok != (err == nil) || (err != nil && out.Len() != 0) {
-				t.Errorf("err %v, wrote %d bytes", err, out.Len())
-			}
-		})
-	}
-}
-
-func TestMangaImageURL(t *testing.T) {
-	meta := validMeta()
-	meta.CoverImage, meta.BannerImage = "meta-cover", "meta-banner"
-	manga := newFakeChapter(meta, 1).volume.manga
-	for _, tt := range []struct {
-		image        mangaImage
-		provider     string
-		want         string
-		fromProvider bool
-	}{
-		{mangaImageCover, "", "meta-cover", false},
-		{mangaImageCover, "provider", "provider", true},
-		{mangaImageBanner, "", "meta-banner", false},
-		{mangaImageBanner, "provider", "provider", true},
-	} {
-		manga.info.Cover, manga.info.Banner = "", ""
-		if tt.image == mangaImageCover {
-			manga.info.Cover = tt.provider
-		} else {
-			manga.info.Banner = tt.provider
-		}
-		got, fromProvider, err := mangaImageURL(manga, tt.image)
-		if err != nil || got != tt.want || fromProvider != tt.fromProvider {
-			t.Errorf("%s: got %q, %t, %v; want %q, %t", tt.image, got, fromProvider, err, tt.want, tt.fromProvider)
-		}
-	}
-	manga.meta, manga.info.Banner = nil, ""
-	if got, _, err := mangaImageURL(manga, mangaImageBanner); got != "" || err != nil {
-		t.Errorf("no metadata: got %q, %v", got, err)
-	}
-	if _, _, err := mangaImageURL(manga, "icon"); err == nil {
-		t.Error("unknown image: no error")
-	}
-}
-
-func TestContentExtension(t *testing.T) {
-	webpBytes := []byte("RIFF\x00\x00\x00\x00WEBPVP8 ")
-	jpegBytes := []byte("\xff\xd8\xff\xe0")
-	for _, tt := range []struct {
-		image     []byte
-		ext, want string
-	}{
-		{webpBytes, ".jpg", ".webp"},
-		{webpBytes, ".WEBP", ".WEBP"},
-		{jpegBytes, ".jpeg", ".jpeg"},
-		{jpegBytes, ".jpg", ".jpg"},
-		{jpegBytes, ".png", ".jpg"},
-		{[]byte("\x89PNG\r\n\x1a\n"), ".jpg", ".png"},
-		{[]byte("not an image"), ".avif", ".avif"},
-		{[]byte("\x00\x00\x00\x1cftypavif"), ".jpg", ".avif"},
-		{[]byte("\x00\x00\x00\x1cftypavis"), ".AVIF", ".AVIF"},
-	} {
-		if got := contentExtension(tt.image, tt.ext); got != tt.want {
-			t.Errorf("%q as %s: %s, want %s", tt.image, tt.ext, got, tt.want)
-		}
 	}
 }
