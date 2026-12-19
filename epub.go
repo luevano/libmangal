@@ -3,7 +3,6 @@ package libmangal
 import (
 	"archive/zip"
 	"bytes"
-	"context"
 	"crypto/sha1"
 	"encoding/xml"
 	"errors"
@@ -32,32 +31,39 @@ var epubMediaTypes = map[string]string{
 	"webp": "image/webp",
 }
 
-// writeEPUB writes pages as FormatEPUB: a fixed-layout EPUB 3, one page per image.
-func writeEPUB(ctx context.Context, pages []PageImage, out io.Writer, book WriteOptions) error {
+// epubWriter writes FormatEPUB, a fixed-layout EPUB 3, one page per image: the mimetype and
+// container first, each page's image and XHTML as they come, the package document and the
+// navigation on close.
+func epubWriter(out io.Writer, book WriteOptions) (func(int, PageImage) error, func() error, error) {
 	if book.Title == "" && book.ComicInfoXML != nil {
 		book.Title = book.ComicInfoXML.Title
 	}
 	if book.Title == "" {
-		return errors.New("an epub needs a title")
-	}
-	if book.ID == "" {
-		book.ID = epubContentID(pages)
+		return nil, nil, errors.New("an epub needs a title")
 	}
 	if book.Modified.IsZero() {
 		book.Modified = time.Now()
 	}
 
-	type epubPage struct {
-		name, mediaType string
-		width, height   int
+	zipWriter := zip.NewWriter(out)
+	// the mimetype must be first, stored, without extra fields or data descriptor
+	if err := writeZIPRaw(zipWriter, "mimetype", []byte("application/epub+zip")); err != nil {
+		return nil, nil, err
 	}
-	epubPages := make([]epubPage, len(pages))
-	for i, page := range pages {
-		name, err := imageName(i, page.Image, page.Extension)
+	if err := writeZIPDeflated(zipWriter, "META-INF/container.xml", []byte(epubContainerXML)); err != nil {
+		return nil, nil, err
+	}
+
+	type epubPage struct{ name, mediaType string }
+	var epubPages []epubPage
+	// the pages' contents' sum is the identifier of a book with no other identity
+	contentSum := sha1.New()
+	page := func(i int, p PageImage) error {
+		name, err := imageName(i, p.Image, p.Extension)
 		if err != nil {
 			return err
 		}
-		cfg, format, err := image.DecodeConfig(bytes.NewReader(page.Image))
+		cfg, format, err := image.DecodeConfig(bytes.NewReader(p.Image))
 		if err != nil {
 			return fmt.Errorf("page %d: %w", i+1, err)
 		}
@@ -65,61 +71,10 @@ func writeEPUB(ctx context.Context, pages []PageImage, out io.Writer, book Write
 		if !ok {
 			return fmt.Errorf("page %d: %s images aren't supported by EPUB", i+1, format)
 		}
-		epubPages[i] = epubPage{name: name, mediaType: mediaType, width: cfg.Width, height: cfg.Height}
-	}
-
-	zipWriter := zip.NewWriter(out)
-	// the mimetype must be first, stored, without extra fields or data descriptor
-	if err := writeZIPRaw(zipWriter, "mimetype", []byte("application/epub+zip")); err != nil {
-		return err
-	}
-	if err := writeZIPDeflated(zipWriter, "META-INF/container.xml", []byte(epubContainerXML)); err != nil {
-		return err
-	}
-
-	var opf bytes.Buffer
-	opf.WriteString(xml.Header)
-	opf.WriteString(`<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid" xml:lang="` + xmlEscape(epubLanguage(book)) + `">` + "\n")
-	opf.WriteString(`  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">` + "\n")
-	writeEPUBMetadata(&opf, book)
-	opf.WriteString("    <meta property=\"rendition:layout\">pre-paginated</meta>\n")
-	opf.WriteString("    <meta property=\"rendition:spread\">landscape</meta>\n")
-	opf.WriteString("    <meta property=\"rendition:orientation\">auto</meta>\n")
-	opf.WriteString("  </metadata>\n  <manifest>\n")
-	opf.WriteString(`    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>` + "\n")
-	for i, page := range epubPages {
-		cover := ""
-		if i == 0 {
-			cover = ` properties="cover-image"`
+		contentSum.Write(p.Image)
+		if err := writeZIPFile(zipWriter, "OEBPS/images/"+name, p.Image); err != nil {
+			return err
 		}
-		fmt.Fprintf(&opf, `    <item id="p%04d" href="pages/%04d.xhtml" media-type="application/xhtml+xml"/>`+"\n", i+1, i+1)
-		fmt.Fprintf(&opf, `    <item id="i%04d" href="images/%s" media-type="%s"%s/>`+"\n", i+1, page.name, page.mediaType, cover)
-	}
-	opf.WriteString("  </manifest>\n")
-	if book.RightToLeft {
-		opf.WriteString(`  <spine page-progression-direction="rtl">` + "\n")
-	} else {
-		opf.WriteString("  <spine>\n")
-	}
-	for i := range epubPages {
-		fmt.Fprintf(&opf, `    <itemref idref="p%04d"/>`+"\n", i+1)
-	}
-	opf.WriteString("  </spine>\n</package>\n")
-	if err := writeZIPDeflated(zipWriter, "OEBPS/content.opf", opf.Bytes()); err != nil {
-		return err
-	}
-
-	nav := fmt.Sprintf(xml.Header+`<!DOCTYPE html>
-<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
-<head><title>%[1]s</title></head>
-<body><nav epub:type="toc"><ol><li><a href="pages/0001.xhtml">%[1]s</a></li></ol></nav></body>
-</html>
-`, xmlEscape(book.Title))
-	if err := writeZIPDeflated(zipWriter, "OEBPS/nav.xhtml", []byte(nav)); err != nil {
-		return err
-	}
-
-	for i, page := range epubPages {
 		xhtml := fmt.Sprintf(xml.Header+`<!DOCTYPE html>
 <html xmlns="http://www.w3.org/1999/xhtml">
 <head>
@@ -129,20 +84,62 @@ func writeEPUB(ctx context.Context, pages []PageImage, out io.Writer, book Write
 </head>
 <body><img src="../images/%s" alt=""/></body>
 </html>
-`, i+1, page.width, page.height, page.name)
+`, i+1, cfg.Width, cfg.Height, name)
 		if err := writeZIPDeflated(zipWriter, fmt.Sprintf("OEBPS/pages/%04d.xhtml", i+1), []byte(xhtml)); err != nil {
 			return err
 		}
+		epubPages = append(epubPages, epubPage{name: name, mediaType: mediaType})
+		return nil
 	}
-	for i, page := range pages {
-		if err := ctx.Err(); err != nil {
+
+	closeBook := func() error {
+		if book.ID == "" {
+			book.ID = urnUUID(contentSum.Sum(nil))
+		}
+		var opf bytes.Buffer
+		opf.WriteString(xml.Header)
+		opf.WriteString(`<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid" xml:lang="` + xmlEscape(epubLanguage(book)) + `">` + "\n")
+		opf.WriteString(`  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">` + "\n")
+		writeEPUBMetadata(&opf, book)
+		opf.WriteString("    <meta property=\"rendition:layout\">pre-paginated</meta>\n")
+		opf.WriteString("    <meta property=\"rendition:spread\">landscape</meta>\n")
+		opf.WriteString("    <meta property=\"rendition:orientation\">auto</meta>\n")
+		opf.WriteString("  </metadata>\n  <manifest>\n")
+		opf.WriteString(`    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>` + "\n")
+		for i, page := range epubPages {
+			cover := ""
+			if i == 0 {
+				cover = ` properties="cover-image"`
+			}
+			fmt.Fprintf(&opf, `    <item id="p%04d" href="pages/%04d.xhtml" media-type="application/xhtml+xml"/>`+"\n", i+1, i+1)
+			fmt.Fprintf(&opf, `    <item id="i%04d" href="images/%s" media-type="%s"%s/>`+"\n", i+1, page.name, page.mediaType, cover)
+		}
+		opf.WriteString("  </manifest>\n")
+		if book.RightToLeft {
+			opf.WriteString(`  <spine page-progression-direction="rtl">` + "\n")
+		} else {
+			opf.WriteString("  <spine>\n")
+		}
+		for i := range epubPages {
+			fmt.Fprintf(&opf, `    <itemref idref="p%04d"/>`+"\n", i+1)
+		}
+		opf.WriteString("  </spine>\n</package>\n")
+		if err := writeZIPDeflated(zipWriter, "OEBPS/content.opf", opf.Bytes()); err != nil {
 			return err
 		}
-		if err := writeZIPFile(zipWriter, "OEBPS/images/"+epubPages[i].name, page.Image); err != nil {
+
+		nav := fmt.Sprintf(xml.Header+`<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
+<head><title>%[1]s</title></head>
+<body><nav epub:type="toc"><ol><li><a href="pages/0001.xhtml">%[1]s</a></li></ol></nav></body>
+</html>
+`, xmlEscape(book.Title))
+		if err := writeZIPDeflated(zipWriter, "OEBPS/nav.xhtml", []byte(nav)); err != nil {
 			return err
 		}
+		return zipWriter.Close()
 	}
-	return zipWriter.Close()
+	return page, closeBook, nil
 }
 
 const epubContainerXML = xml.Header + `<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
@@ -225,15 +222,6 @@ func epubDate(b WriteOptions) string {
 	default:
 		return fmt.Sprintf("%04d-%02d-%02d", year, month, day)
 	}
-}
-
-// epubContentID is a urn:uuid of the pages' contents, for a book with no other identity.
-func epubContentID(pages []PageImage) string {
-	h := sha1.New()
-	for _, page := range pages {
-		h.Write(page.Image)
-	}
-	return urnUUID(h.Sum(nil))
 }
 
 // epubID is a name-based urn:uuid (RFC 9562 v5 layout) of the chapter, the same on every download.

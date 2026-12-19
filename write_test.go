@@ -9,10 +9,13 @@ import (
 	"encoding/xml"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/luevano/libmangal/metadata"
+	"github.com/pdfcpu/pdfcpu/pkg/api"
 )
 
 func zipNames(t *testing.T, data []byte) (*zip.Reader, []string) {
@@ -151,5 +154,119 @@ func TestWritePagesContextCancelled(t *testing.T) {
 	}
 	if err := WritePages(io.Discard, FormatImages, nil, WriteOptions{}); err == nil {
 		t.Error("FormatImages: no error")
+	}
+}
+
+// entries are an archive's entries, name then content, for comparing two writes made at
+// different times (the ZIP and TAR headers carry the time).
+func entries(t *testing.T, format Format, data []byte) []string {
+	t.Helper()
+	var out []string
+	switch format {
+	case FormatCBZ, FormatZIP, FormatEPUB:
+		r, _ := zipNames(t, data)
+		for _, f := range r.File {
+			out = append(out, f.Name, string(readZIPEntry(t, f)))
+		}
+	case FormatTAR, FormatTARGZ:
+		var in io.Reader = bytes.NewReader(data)
+		if format == FormatTARGZ {
+			gz, err := gzip.NewReader(in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			in = gz
+		}
+		tr := tar.NewReader(in)
+		for {
+			h, err := tr.Next()
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			content, _ := io.ReadAll(tr)
+			out = append(out, h.Name, string(content))
+		}
+	}
+	return out
+}
+
+// countingWriter counts what's written to it.
+type countingWriter struct{ n int }
+
+func (c *countingWriter) Write(p []byte) (int, error) { c.n += len(p); return len(p), nil }
+
+func TestPageWriter(t *testing.T) {
+	png := noisePNG(t, 100, 200)
+	pages := []PageImage{{png, ".png"}, {png, ".jpg"}, {noisePNG(t, 200, 100), ".png"}}
+	options := WriteOptions{Title: "Ch 1", ID: "urn:x", Modified: time.Unix(1e9, 0), ComicInfoXML: &metadata.ComicInfoXML{Title: "Ch 1", PageCount: 3}}
+	for _, format := range []Format{FormatCBZ, FormatZIP, FormatTAR, FormatTARGZ, FormatEPUB, FormatPDF} {
+		var whole bytes.Buffer
+		if err := WritePages(&whole, format, pages, options); err != nil {
+			t.Fatalf("%s: %v", format, err)
+		}
+
+		var paged bytes.Buffer
+		counted := &countingWriter{}
+		w, err := NewPageWriter(io.MultiWriter(&paged, counted), format, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, page := range pages {
+			if err := w.WritePage(page); err != nil {
+				t.Fatalf("%s page %d: %v", format, i+1, err)
+			}
+			// a PDF is written on Close; TARGZ's gzip and the ZIP's buffer hold some back
+			if streams := format != FormatPDF && format != FormatTARGZ; streams && counted.n < len(page.Image)*(i+1)-8192 {
+				t.Errorf("%s: %d bytes out after page %d, the pages aren't streamed", format, counted.n, i+1)
+			}
+		}
+		if err := w.Close(); err != nil {
+			t.Fatalf("%s close: %v", format, err)
+		}
+		if w.Pages() != len(pages) {
+			t.Errorf("%s: %d pages", format, w.Pages())
+		}
+		if format == FormatPDF {
+			n, err := api.PageCount(context.Background(), bytes.NewReader(paged.Bytes()), nil)
+			if err != nil || n != len(pages) || !bytes.Equal(paged.Bytes()[:8], whole.Bytes()[:8]) {
+				t.Errorf("PDF: %d pages, %v", n, err)
+			}
+			continue
+		}
+		if got, want := entries(t, format, paged.Bytes()), entries(t, format, whole.Bytes()); !slices.Equal(got, want) || len(got) == 0 {
+			t.Errorf("%s: the page writer's entries differ from WritePages'", format)
+		}
+		if err := w.WritePage(pages[0]); err == nil {
+			t.Errorf("%s: a page after Close, no error", format)
+		}
+	}
+}
+
+func TestPageWriterCancelled(t *testing.T) {
+	for _, format := range []Format{FormatCBZ, FormatTARGZ, FormatEPUB, FormatPDF} {
+		ctx, cancel := context.WithCancel(context.Background())
+		w, err := NewPageWriterContext(ctx, io.Discard, format, WriteOptions{Title: "t"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := w.WritePage(PageImage{testPNG(t, 2, 2), ".png"}); err != nil {
+			t.Fatal(err)
+		}
+		cancel()
+		if err := w.WritePage(PageImage{testPNG(t, 2, 2), ".png"}); !errors.Is(err, context.Canceled) {
+			t.Errorf("%s page: %v", format, err)
+		}
+		if err := w.Close(); !errors.Is(err, context.Canceled) {
+			t.Errorf("%s close: %v", format, err)
+		}
+	}
+	if _, err := NewPageWriter(io.Discard, FormatImages, WriteOptions{}); err == nil {
+		t.Error("FormatImages: no error")
+	}
+	if _, err := NewPageWriter(io.Discard, FormatEPUB, WriteOptions{}); err == nil {
+		t.Error("an EPUB without a title: no error")
 	}
 }
