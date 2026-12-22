@@ -34,6 +34,10 @@ type ChapterInfo struct {
 	//
 	// Providers can still list unavailable chapters so they're shown, but they won't be downloaded.
 	Unavailable string `json:"unavailable,omitempty"`
+
+	// ExternalURL is where the chapter is read when the provider only links to it (another
+	// site's page), empty if it doesn't.
+	ExternalURL string `json:"external_url,omitempty"`
 }
 
 // Chapter is what Volume consists of. Each chapter is about 24–40 pages.
