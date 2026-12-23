@@ -140,12 +140,39 @@ func (c *Client) downloadChapterWithMetadata(
 	}
 	skipped := "already downloaded"
 
+	mangaDir := dirs.manga
+	if mangaDir == "" {
+		mangaDir = dirs.chapter
+	}
 	// the same chapter may be there under another name (e.g. from another provider)
-	if options.SkipIfExists && !chapterExists && c.options.ChapterIndex != nil {
-		mangaDir := dirs.manga
-		if mangaDir == "" {
-			mangaDir = dirs.chapter
+	if volume := chapter.Volume().Info().Number; options.ByVolume && volume != 0 {
+		own := false
+		if index, ok := c.options.ChapterIndex.(VolumeChapterIndex); ok {
+			existing, provider, found, err := index.FindVolumeChapter(mangaDir, chapter, options.Format)
+			if err != nil {
+				return nil, fmt.Errorf("chapter index: %w", err)
+			}
+			if found {
+				if own, err = existsFunc(existing); err != nil {
+					return nil, err
+				}
+			}
+			if own {
+				chapterExists = true
+				skipped = fmt.Sprintf("already downloaded from %s as %q", provider, filepath.Base(existing))
+				directory, chapterFilename = filepath.Dir(existing), filepath.Base(existing)
+				chapterPath = existing
+			}
 		}
+		// the name is another chapter's
+		if !own && chapterExists {
+			chapterFilename = VolumeFilename(chapterFilename, options.Format, volume)
+			chapterPath = filepath.Join(directory, chapterFilename)
+			if chapterExists, err = existsFunc(chapterPath); err != nil {
+				return nil, err
+			}
+		}
+	} else if options.SkipIfExists && !chapterExists && c.options.ChapterIndex != nil {
 		existing, provider, found, err := findChapterIn(ctx, c.options.ChapterIndex, mangaDir, chapter, options.Format)
 		if err != nil {
 			return nil, fmt.Errorf("chapter index: %w", err)

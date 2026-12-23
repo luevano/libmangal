@@ -85,6 +85,13 @@ type DownloadOptions struct {
 	// However, metadata will still be created if needed.
 	SkipIfExists bool
 
+	// ByVolume is for a chapter whose number restarts in each volume: only a chapter with
+	// its number and volume counts as downloaded (ChapterIndex must be a
+	// VolumeChapterIndex to know it elsewhere), and a file name another chapter holds gets
+	// the volume (VolumeFilename) instead of being skipped or overwritten. A chapter
+	// without a volume is downloaded as without it.
+	ByVolume bool
+
 	// SearchMetadata will search for metadata on the available metadata providers,
 	// and use the found metadata regardless of the incoming manga metadata which
 	// could result in `nil` metadata when not found.

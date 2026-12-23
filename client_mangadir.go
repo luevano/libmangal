@@ -8,6 +8,8 @@ import (
 	"io/fs"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/luevano/libmangal/mangadata"
@@ -104,6 +106,21 @@ type MangaDirInfoIndex interface {
 type ChapterIndexContext interface {
 	ChapterIndex
 	FindChapterContext(ctx context.Context, mangaDir string, chapter mangadata.Chapter, format Format) (path, provider string, found bool, err error)
+}
+
+// VolumeChapterIndex is a ChapterIndex that can tell volumes apart, for
+// DownloadOptions.ByVolume.
+type VolumeChapterIndex interface {
+	ChapterIndex
+	// FindVolumeChapter is FindChapter of the chapter's number and volume.
+	FindVolumeChapter(mangaDir string, chapter mangadata.Chapter, format Format) (path, provider string, found bool, err error)
+}
+
+// VolumeFilename is the chapter file name of the format with the volume in it, for a name
+// another volume's chapter holds: "Title (Vol. 2).cbz".
+func VolumeFilename(filename string, format Format, volume float32) string {
+	ext := format.Extension()
+	return fmt.Sprintf("%s (Vol. %s)%s", strings.TrimSuffix(filename, ext), strconv.FormatFloat(float64(volume), 'f', -1, 32), ext)
 }
 
 func findMangaDirIn(ctx context.Context, index MangaDirIndex, parent string, provider ProviderInfo, info MangaDirInfo) (string, bool, error) {
