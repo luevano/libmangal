@@ -144,6 +144,18 @@ func (c *Client) MangaCoverContext(ctx context.Context, manga mangadata.Manga) (
 	return buf.Bytes(), err
 }
 
+// MangaCoverImage gets the image of one of the manga's covers (MangaCovers).
+func (c *Client) MangaCoverImage(manga mangadata.Manga, cover MangaCover) ([]byte, error) {
+	return c.MangaCoverImageContext(context.Background(), manga, cover)
+}
+
+// MangaCoverImageContext is MangaCoverImage with a context.
+func (c *Client) MangaCoverImageContext(ctx context.Context, manga mangadata.Manga, cover MangaCover) ([]byte, error) {
+	var buf bytes.Buffer
+	err := c.downloadImage(ctx, cover.URL, origin(manga.Info().URL), mangaImageCover, &buf)
+	return buf.Bytes(), err
+}
+
 // downloadMangaImage will download image related to manga.
 //
 // For example this can be either banner image or cover image.
@@ -161,6 +173,15 @@ func (c *Client) downloadMangaImage(
 	if err != nil {
 		return err
 	}
+	var referer string
+	if fromProvider {
+		referer = origin(manga.Info().URL)
+	}
+	return c.downloadImage(ctx, URL, referer, mangaImage, out)
+}
+
+// downloadImage downloads the image at URL, sending the Referer unless it's empty.
+func (c *Client) downloadImage(ctx context.Context, URL, referer string, mangaImage mangaImage, out io.Writer) error {
 	if URL == "" {
 		return fmt.Errorf("no %s image url", mangaImage)
 	}
@@ -171,10 +192,8 @@ func (c *Client) downloadMangaImage(
 		return fmt.Errorf("download %s: %w", mangaImage, err)
 	}
 
-	if fromProvider {
-		if referer := origin(manga.Info().URL); referer != "" {
-			request.Header.Set("Referer", referer)
-		}
+	if referer != "" {
+		request.Header.Set("Referer", referer)
 	}
 	request.Header.Set("User-Agent", c.options.UserAgent)
 	request.Header.Set("Accept", imageAccept)

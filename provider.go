@@ -279,3 +279,28 @@ type MangaIDsByTitleProvider interface {
 	// title matches, closest first, a few at most; empty when none does.
 	MangaIDsByTitle(ctx context.Context, title string) ([]string, error)
 }
+
+// MangaCover is one of the covers a site has for a manga.
+type MangaCover struct {
+	// URL is the image's.
+	URL string `json:"url"`
+
+	// Thumbnail is the url of a smaller version, empty when the site has none.
+	Thumbnail string `json:"thumbnail,omitempty"`
+
+	// Volume it's the cover of, as the site writes it ("3", "3.5"). May be empty.
+	Volume string `json:"volume,omitempty"`
+
+	// Locale is the edition's language (ISO 639-1, maybe with a region: "ja", "pt-br"). May
+	// be empty.
+	Locale string `json:"locale,omitempty"`
+}
+
+// MangaCoversProvider is an optional interface for providers whose site has more covers for a
+// manga than mangadata.MangaInfo.Cover, e.g. one per volume. ProviderTraits.Covers says so
+// without loading the provider.
+type MangaCoversProvider interface {
+	// MangaCovers gets every cover the site has for the manga with the given id
+	// (mangadata.MangaInfo.ID), by volume.
+	MangaCovers(ctx context.Context, mangaID string) ([]MangaCover, error)
+}

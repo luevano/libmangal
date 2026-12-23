@@ -229,6 +229,27 @@ func (c *Client) MangaIDsByTitleContext(ctx context.Context, title string) ([]st
 	return ids, nil
 }
 
+// MangaCovers gets every cover the site has for the manga with the given id, by volume.
+//
+// If the provider doesn't implement MangaCoversProvider the error matches
+// ErrMangaCoversUnsupported.
+func (c *Client) MangaCovers(mangaID string) ([]MangaCover, error) {
+	return c.MangaCoversContext(context.Background(), mangaID)
+}
+
+// MangaCoversContext is MangaCovers with a context.
+func (c *Client) MangaCoversContext(ctx context.Context, mangaID string) ([]MangaCover, error) {
+	p, ok := c.provider.(MangaCoversProvider)
+	if !ok {
+		return nil, fmt.Errorf("provider %q: %w", c.provider.Info().ID, ErrMangaCoversUnsupported)
+	}
+	covers, err := p.MangaCovers(ctx, mangaID)
+	if err != nil {
+		return nil, fmt.Errorf("get covers of manga %q: %w", mangaID, err)
+	}
+	return covers, nil
+}
+
 // MangaVolumes gets volumes of the given manga.
 func (c *Client) MangaVolumes(manga mangadata.Manga) ([]mangadata.Volume, error) {
 	return c.MangaVolumesContext(context.Background(), manga)
