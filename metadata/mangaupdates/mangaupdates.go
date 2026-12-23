@@ -1,5 +1,6 @@
-// Package mangaupdates is a metadata.Provider for MangaUpdates (Baka-Updates Manga), read
-// only: search and series by id, no login or reading progress.
+// Package mangaupdates is a metadata.Provider for MangaUpdates (Baka-Updates Manga):
+// search and series by id, and with a login (name and password, auth.go) the user's
+// lists, chapters read and ratings.
 //
 // MangaUpdates asks to be credited where its data is shown.
 package mangaupdates
@@ -16,11 +17,13 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/luevano/libmangal/logger"
 	"github.com/luevano/libmangal/metadata"
 	"github.com/luevano/libmangal/metadata/internal/ratelimit"
+	"github.com/luevano/libmangal/metadata/internal/session"
 	"golang.org/x/time/rate"
 )
 
@@ -30,9 +33,10 @@ const (
 	apiURL = "https://api.mangaupdates.com/v1"
 	// searchPerPage is how many search results are asked for, they all come in one request.
 	searchPerPage = 25
-	// requestInterval: the API has no documented limit, its acceptable use policy asks for
-	// "reasonable spacing between requests" and caching (https://api.mangaupdates.com/,
-	// 2026-10-28), so one request a second.
+	// requestInterval: the API's acceptable use policy allows about 2 searches a second per
+	// client, has no published limit for the other endpoints but asks for the same care:
+	// space requests out and back off on 429 (https://api.mangaupdates.com/openapi.yaml,
+	// 2026-12-23). One request a second, lists and ratings included.
 	requestInterval = time.Second
 )
 
@@ -48,14 +52,20 @@ var info = metadata.ProviderInfo{
 
 var _ metadata.Provider = (*MangaUpdates)(nil)
 
+// limiter is every instance's: the limit is per client, not per logged in user.
+var limiter = rate.NewLimiter(rate.Every(requestInterval), 1)
+
 // MangaUpdates is a metadata.Provider implementation for MangaUpdates. Its ids are the
 // API's series ids (see metadata.MangaUpdatesID), which need a 64-bit int.
 type MangaUpdates struct {
+	session session.Session[*User]
+
 	options Options
 	logger  *logger.Logger
 	limiter *rate.Limiter
-	// apiURL is only changed in tests
-	apiURL string
+	// apiURL and writeDelay are only changed in tests
+	apiURL     string
+	writeDelay time.Duration
 }
 
 // NewMangaUpdates constructs new MangaUpdates client.
@@ -68,10 +78,11 @@ func NewMangaUpdates(options Options) (*MangaUpdates, error) {
 		l = logger.NewLogger()
 	}
 	return &MangaUpdates{
-		options: options,
-		logger:  l,
-		limiter: rate.NewLimiter(rate.Every(requestInterval), 1),
-		apiURL:  apiURL,
+		options:    options,
+		logger:     l,
+		limiter:    limiter,
+		apiURL:     apiURL,
+		writeDelay: writeDelay,
 	}, nil
 }
 
@@ -154,36 +165,12 @@ func (p *MangaUpdates) Search(ctx context.Context, query string) ([]metadata.Met
 	return metas, nil
 }
 
-// SetMangaProgress isn't supported: errors.ErrUnsupported.
-func (p *MangaUpdates) SetMangaProgress(context.Context, int, int) error {
-	return fmt.Errorf("set progress: mangaupdates: %w", errors.ErrUnsupported)
-}
-
-// Authenticated is always false, there's no login.
-func (p *MangaUpdates) Authenticated() bool {
-	return false
-}
-
-// User is always nil, there's no login.
-func (p *MangaUpdates) User() metadata.User {
-	return nil
-}
-
-// Login isn't supported: errors.ErrUnsupported.
-func (p *MangaUpdates) Login(context.Context, string) error {
-	return fmt.Errorf("login: mangaupdates: %w", errors.ErrUnsupported)
-}
-
-// Logout does nothing, there's no login.
-func (p *MangaUpdates) Logout() error {
-	return nil
-}
-
 // maxErrorBody is how much of an error response is read.
 const maxErrorBody = 1 << 16
 
 // request sends a request to the API (path relative to apiURL), body (if non-nil) as
-// JSON, and decodes the response into res. A rate limited request is retried once.
+// JSON, and decodes the response into res (nil: ignored). A rate limited request is
+// retried once.
 func (p *MangaUpdates) request(ctx context.Context, method, path string, body, res any) error {
 	u, err := url.Parse(p.apiURL)
 	if err != nil {
@@ -215,6 +202,10 @@ func (p *MangaUpdates) send(req *http.Request, hasBody bool, res any) error {
 	}
 	req.Header.Set("User-Agent", userAgent)
 	req.Header.Set("Accept", "application/json")
+	// searches and series are public: the session only goes where it's needed
+	if token := p.session.Token(); token != "" && needsSession(req.URL.Path) {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
 	if hasBody {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -237,8 +228,16 @@ func (p *MangaUpdates) send(req *http.Request, hasBody bool, res any) error {
 		}
 		return httpErr
 	}
+	if res == nil {
+		return nil
+	}
 	if err := json.NewDecoder(resp.Body).Decode(res); err != nil {
 		return fmt.Errorf("mangaupdates: %s %s: decode response: %w", req.Method, req.URL.Path, err)
 	}
 	return nil
+}
+
+func needsSession(path string) bool {
+	return strings.Contains(path, "/account/profile") || strings.Contains(path, "/lists/") ||
+		strings.HasSuffix(path, "/lists") || strings.HasSuffix(path, "/rating")
 }

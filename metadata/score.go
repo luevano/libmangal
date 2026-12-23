@@ -24,6 +24,8 @@ const (
 	ScoreKitsuAdvanced ScoreFormat = "kitsu/advanced"
 	// ScoreMyAnimeList is MyAnimeList's only one, raw 1-10.
 	ScoreMyAnimeList ScoreFormat = "myanimelist"
+	// ScoreMangaUpdates is MangaUpdates' only one, 1.0 to 10.0; raw 10-100.
+	ScoreMangaUpdates ScoreFormat = "mangaupdates"
 )
 
 // ScoreChoice is a choice of a ScoreFormat.
@@ -70,6 +72,8 @@ func (f ScoreFormat) Scores() []ScoreChoice {
 		add(2, 20, 1, decimal(2))
 	case ScoreMyAnimeList:
 		add(1, 10, 1, strconv.Itoa)
+	case ScoreMangaUpdates:
+		add(10, 100, 1, func(raw int) string { return strconv.FormatFloat(float64(raw)/10, 'f', 1, 64) })
 	default:
 		return nil
 	}

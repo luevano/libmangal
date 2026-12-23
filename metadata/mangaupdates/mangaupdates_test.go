@@ -209,7 +209,7 @@ func TestErrors(t *testing.T) {
 	if _, _, err := p.SearchByID(context.Background(), 1); !errors.Is(err, metadata.ErrRateLimited) {
 		t.Errorf("err %v, want rate limited", err)
 	}
-	if err := p.SetMangaProgress(context.Background(), 1, 1); !errors.Is(err, errors.ErrUnsupported) {
+	if err := p.SetMangaProgress(context.Background(), 1, 1); !errors.Is(err, metadata.ErrUnauthorized) {
 		t.Errorf("progress: %v", err)
 	}
 }

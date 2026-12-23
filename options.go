@@ -32,6 +32,9 @@ type ReadOptions struct {
 
 	// SaveKitsu will set the Kitsu reading progress, needs to be logged in.
 	SaveKitsu bool
+
+	// SaveMangaUpdates will set the MangaUpdates reading progress, needs to be logged in.
+	SaveMangaUpdates bool
 }
 
 // DefaultReadOptions constructs default ReadOptions.
@@ -40,6 +43,8 @@ func DefaultReadOptions() ReadOptions {
 		SaveAnilist:     false,
 		SaveMyAnimeList: false,
 		SaveKitsu:       false,
+
+		SaveMangaUpdates: false,
 	}
 }
 

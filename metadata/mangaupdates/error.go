@@ -27,6 +27,10 @@ func (e *HTTPError) Error() string {
 }
 
 func (e *HTTPError) Is(target error) bool {
+	// 412 is the delay between writes: sending again works
+	if target == metadata.ErrRejected {
+		return metadata.Rejected(e.StatusCode) && e.StatusCode != http.StatusPreconditionFailed
+	}
 	switch e.StatusCode {
 	case http.StatusNotFound:
 		return target == metadata.ErrNotFound
