@@ -80,6 +80,19 @@ func Score(q Query, m Metadata) float64 {
 	return score(normalizeAll(q.Titles), q.Year, m)
 }
 
+// TitleScore is how alike the closest two titles of a and b are, from 0 to 1, compared as
+// Score does.
+func TitleScore(a, b []string) float64 {
+	best := 0.0
+	others := normalizeAll(b)
+	for _, title := range normalizeAll(a) {
+		for _, other := range others {
+			best = max(best, similarity(title, other))
+		}
+	}
+	return best
+}
+
 func score(queryTitles []string, year int, m Metadata) float64 {
 	best := 0.0
 	for _, title := range normalizeAll(append([]string{m.Title()}, m.AlternateTitles()...)) {
