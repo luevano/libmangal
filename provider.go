@@ -304,3 +304,21 @@ type MangaCoversProvider interface {
 	// (mangadata.MangaInfo.ID), by volume.
 	MangaCovers(ctx context.Context, mangaID string) ([]MangaCover, error)
 }
+
+// MangaVolume is a volume of a manga and the numbers of its chapters, as a site lists them.
+type MangaVolume struct {
+	// Number is 0 for the chapters the site has in no volume.
+	Number float32 `json:"number"`
+
+	// Chapters are its chapters' numbers, in order, those the site has no pages of too.
+	Chapters []float32 `json:"chapters"`
+}
+
+// MangaVolumeListProvider is an optional interface for providers that can tell which
+// volume each chapter of a manga is in without listing the chapters themselves.
+type MangaVolumeListProvider interface {
+	// MangaVolumeList gets the volumes of the manga with the given id
+	// (mangadata.MangaInfo.ID) with their chapters' numbers, in order. A number may be in
+	// several volumes: uploaders disagree, or the numbers restart each volume.
+	MangaVolumeList(ctx context.Context, mangaID string) ([]MangaVolume, error)
+}

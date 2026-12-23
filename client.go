@@ -250,6 +250,27 @@ func (c *Client) MangaCoversContext(ctx context.Context, mangaID string) ([]Mang
 	return covers, nil
 }
 
+// MangaVolumeList gets which volume each chapter of the manga with the given id is in.
+//
+// If the provider doesn't implement MangaVolumeListProvider the error matches
+// ErrMangaVolumeListUnsupported.
+func (c *Client) MangaVolumeList(mangaID string) ([]MangaVolume, error) {
+	return c.MangaVolumeListContext(context.Background(), mangaID)
+}
+
+// MangaVolumeListContext is MangaVolumeList with a context.
+func (c *Client) MangaVolumeListContext(ctx context.Context, mangaID string) ([]MangaVolume, error) {
+	p, ok := c.provider.(MangaVolumeListProvider)
+	if !ok {
+		return nil, fmt.Errorf("provider %q: %w", c.provider.Info().ID, ErrMangaVolumeListUnsupported)
+	}
+	volumes, err := p.MangaVolumeList(ctx, mangaID)
+	if err != nil {
+		return nil, fmt.Errorf("get volume list of manga %q: %w", mangaID, err)
+	}
+	return volumes, nil
+}
+
 // MangaVolumes gets volumes of the given manga.
 func (c *Client) MangaVolumes(manga mangadata.Manga) ([]mangadata.Volume, error) {
 	return c.MangaVolumesContext(context.Background(), manga)

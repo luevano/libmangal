@@ -27,6 +27,9 @@ var (
 	// ErrMangaIDsByTitleUnsupported: The provider doesn't implement MangaIDsByTitleProvider.
 	ErrMangaIDsByTitleUnsupported = errors.New("manga ids by title unsupported")
 
+	// ErrMangaVolumeListUnsupported: The provider doesn't implement MangaVolumeListProvider.
+	ErrMangaVolumeListUnsupported = errors.New("manga volume list unsupported")
+
 	// ErrMangaCoversUnsupported: The provider doesn't implement MangaCoversProvider.
 	ErrMangaCoversUnsupported = errors.New("manga covers unsupported")
 
