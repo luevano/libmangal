@@ -326,3 +326,18 @@ type MangaVolumeListProvider interface {
 	// several volumes: uploaders disagree, or the numbers restart each volume.
 	MangaVolumeList(ctx context.Context, mangaID string) ([]MangaVolume, error)
 }
+
+// ChapterLanguages are the languages a site has a chapter number in.
+type ChapterLanguages struct {
+	Number float32 `json:"number"`
+	// Languages are codes as the site has them ("en", "pt-br"), sorted.
+	Languages []string `json:"languages"`
+}
+
+// ChapterLanguagesProvider is an optional interface for providers that can tell which
+// languages chapters are in, whatever language they're set to.
+type ChapterLanguagesProvider interface {
+	// ChapterLanguages gets the languages of the chapters with the given numbers of the
+	// manga with the given id (mangadata.MangaInfo.ID), without those the site doesn't have.
+	ChapterLanguages(ctx context.Context, mangaID string, numbers []float32) ([]ChapterLanguages, error)
+}

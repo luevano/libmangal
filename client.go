@@ -271,6 +271,27 @@ func (c *Client) MangaVolumeListContext(ctx context.Context, mangaID string) ([]
 	return volumes, nil
 }
 
+// ChapterLanguages gets the languages the site has the chapters with the given numbers in.
+//
+// If the provider doesn't implement ChapterLanguagesProvider the error matches
+// ErrChapterLanguagesUnsupported.
+func (c *Client) ChapterLanguages(mangaID string, numbers []float32) ([]ChapterLanguages, error) {
+	return c.ChapterLanguagesContext(context.Background(), mangaID, numbers)
+}
+
+// ChapterLanguagesContext is ChapterLanguages with a context.
+func (c *Client) ChapterLanguagesContext(ctx context.Context, mangaID string, numbers []float32) ([]ChapterLanguages, error) {
+	p, ok := c.provider.(ChapterLanguagesProvider)
+	if !ok {
+		return nil, fmt.Errorf("provider %q: %w", c.provider.Info().ID, ErrChapterLanguagesUnsupported)
+	}
+	languages, err := p.ChapterLanguages(ctx, mangaID, numbers)
+	if err != nil {
+		return nil, fmt.Errorf("get chapter languages of manga %q: %w", mangaID, err)
+	}
+	return languages, nil
+}
+
 // MangaVolumes gets volumes of the given manga.
 func (c *Client) MangaVolumes(manga mangadata.Manga) ([]mangadata.Volume, error) {
 	return c.MangaVolumesContext(context.Background(), manga)

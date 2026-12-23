@@ -30,6 +30,9 @@ var (
 	// ErrMangaVolumeListUnsupported: The provider doesn't implement MangaVolumeListProvider.
 	ErrMangaVolumeListUnsupported = errors.New("manga volume list unsupported")
 
+	// ErrChapterLanguagesUnsupported: The provider doesn't implement ChapterLanguagesProvider.
+	ErrChapterLanguagesUnsupported = errors.New("chapter languages unsupported")
+
 	// ErrMangaCoversUnsupported: The provider doesn't implement MangaCoversProvider.
 	ErrMangaCoversUnsupported = errors.New("manga covers unsupported")
 
