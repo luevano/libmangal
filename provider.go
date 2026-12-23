@@ -312,6 +312,10 @@ type MangaVolume struct {
 
 	// Chapters are its chapters' numbers, in order, those the site has no pages of too.
 	Chapters []float32 `json:"chapters"`
+
+	// OtherLanguages are those of Chapters the site only has in languages other than the
+	// provider's, none when it can't tell.
+	OtherLanguages []float32 `json:"other_languages,omitempty"`
 }
 
 // MangaVolumeListProvider is an optional interface for providers that can tell which
