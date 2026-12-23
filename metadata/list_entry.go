@@ -80,6 +80,12 @@ type ListEntryGetter interface {
 	GetListEntry(ctx context.Context, id int) (entry ListEntryState, found bool, err error)
 }
 
+// ListProgressGetter is a Provider that reads the chapters read of every manga in the
+// user's list at once, by the manga's id, in as few requests as its API allows.
+type ListProgressGetter interface {
+	GetListProgress(ctx context.Context) (map[int]int, error)
+}
+
 // ListEntryRemover is a Provider that removes the manga from the user's list (nothing to
 // do when it isn't there).
 type ListEntryRemover interface {

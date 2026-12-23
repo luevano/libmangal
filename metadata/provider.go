@@ -360,6 +360,22 @@ func (p *ProviderWithCache) GetListEntryContext(ctx context.Context, id int) (Li
 	return getter.GetListEntry(ctx, id)
 }
 
+// GetListProgress is the chapters read of every manga in the user's list, by metadata id,
+// see ListProgressGetter. It's errors.ErrUnsupported when the provider can't.
+func (p *ProviderWithCache) GetListProgress() (map[int]int, error) {
+	return p.GetListProgressContext(context.Background())
+}
+
+// GetListProgressContext is GetListProgress with a context.
+func (p *ProviderWithCache) GetListProgressContext(ctx context.Context) (map[int]int, error) {
+	getter, ok := p.provider.(ListProgressGetter)
+	if !ok {
+		return nil, fmt.Errorf("%s: get list: %w", p.Info().ID, errors.ErrUnsupported)
+	}
+	p.Logger().Log("getting the manga list on %q", p.Info().Name)
+	return getter.GetListProgress(ctx)
+}
+
 // RemoveListEntry removes the manga with the given metadata id from the user's list, see
 // ListEntryRemover. It's errors.ErrUnsupported when the provider can't.
 func (p *ProviderWithCache) RemoveListEntry(id int) error {
